@@ -1,0 +1,21 @@
+<div class="shell">
+  <header>
+    <a class="brand" routerLink="/">inner.pj</a>
+    <nav aria-label="メインメニュー">
+      @if (auth.user()) {
+        <a routerLink="/home" routerLinkActive="active">ホーム</a>
+        <a routerLink="/history" routerLinkActive="active">履歴</a>
+      } @else {
+        <a routerLink="/login" routerLinkActive="active">ログイン</a>
+        <a routerLink="/register" routerLinkActive="active">登録</a>
+      }
+    </nav>
+  </header>
+  <main>
+    @if (auth.connectionError()) {
+      <p class="message" role="alert">{{ auth.connectionError() }}</p>
+    }
+    <router-outlet />
+  </main>
+  <footer>認証の学習プロジェクト</footer>
+</div>

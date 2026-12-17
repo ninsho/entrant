@@ -1,0 +1,21 @@
+<section class="panel">
+  <h1>ホーム</h1>
+  @if (auth.user(); as user) {
+    <p><strong>{{ user.login }}</strong> としてログインしています。</p>
+    <dl>
+      <dt>ユーザーID</dt><dd>{{ user.id }}</dd>
+      <dt>認証の有効期限</dt><dd>{{ user.expires_at | date:'yyyy/MM/dd HH:mm:ss' }}</dd>
+    </dl>
+    <div class="actions">
+      <button class="primary" type="button" (click)="verify()" [disabled]="busy()">認証状態を確認</button>
+      <a class="button" routerLink="/history">ログイン履歴を見る</a>
+      <button type="button" (click)="logout()" [disabled]="busy()">ログアウト</button>
+    </div>
+  }
+  @if (message()) {
+    <p class="message" role="status">{{ message() }}</p>
+  }
+  @if (error()) {
+    <p class="message" role="alert">{{ error() }}</p>
+  }
+</section>
