@@ -7,7 +7,7 @@ const password = 'test-password-123';
 
 test.afterAll(() => {
   // この実行で作成したユーザーと履歴だけを削除する。
-  execFileSync('docker', ['compose', 'exec', '-T', 'backend', 'python', '-c', [
+  execFileSync('docker', ['compose', 'exec', '-T', 'inner-pj', 'python', '-c', [
     'import json, sys',
     'from app.config import Settings',
     'from pymongo import MongoClient',

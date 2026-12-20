@@ -1,8 +1,8 @@
 name: entrant
 
 services:
-  backend:
-    build: ./backend
+  inner-pj:
+    build: ./backend/inner.pj
     env_file: .env
     environment:
       MONGO_URL: mongodb://mongo:27017

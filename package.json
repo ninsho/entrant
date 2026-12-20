@@ -2,11 +2,12 @@
   "name": "entrant",
   "private": true,
   "scripts": {
-    "app": "npm run env && npm run backend && npm run deps && npm --prefix frontend start",
+    "app": "npm run env && npm run backend && npm run inner-pj && npm run deps && npm --prefix frontend start",
     "env": "python3 scripts/init_env.py",
-    "backend": "docker compose up -d --build --wait",
+    "backend": "docker compose up -d --wait mongo redis",
+    "inner-pj": "docker compose up -d --build --wait inner-pj",
     "deps": "[ frontend/node_modules/.package-lock.json -nt frontend/package-lock.json ] || npm --prefix frontend ci",
     "down": "docker compose down",
-    "test": "docker compose exec -T backend python -m unittest discover -s tests -v && npm --prefix frontend run build && npm --prefix frontend test"
+    "test": "docker compose exec -T inner-pj python -m unittest discover -s tests -v && npm --prefix frontend run build && npm --prefix frontend test"
   }
 }

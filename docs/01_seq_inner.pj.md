@@ -1,4 +1,4 @@
-# 登録・ログインのシーケンス
+# 登録・ログイン・ログアウトのシーケンス
 
 現在の実装の流れをまとめる。画面は Angular、API は `inner.pj`（FastAPI）。
 
@@ -89,6 +89,46 @@ sequenceDiagram
 
 - ログイン時にRedisへセッションを登録しない。Redisは失効済みJWTだけを持つ。
 - 保存済みハッシュのパラメータが古い場合は、照合成功時に新しいハッシュへ更新する。
+
+## ログアウト
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as 利用者
+    participant V as 画面（Angular）
+    participant A as inner.pj
+    participant M as MongoDB
+    participant R as Redis
+
+    U->>V: ホーム画面でログアウトを押す
+    V->>A: POST /api/auth/logout（Cookieを送信）
+    A->>A: Origin を検証
+    A->>A: JWTを検証（認証必須APIでの確認項目のとおり）
+
+    A->>R: 一括実行（トランザクション）
+    Note over A,R: 失効一覧にセッションIDを追加し、スコアをJWTの有効期限とする<br/>あわせて有効期限を過ぎた記録を削除する
+    R-->>A: 完了
+    A->>M: 履歴へ logout を記録
+    A-->>V: 204 ＋ Cookie削除
+    V->>V: 認証状態を破棄
+    V-->>U: ログイン画面へ移動
+
+    Note over V,A: ログイン画面は未ログイン向けのため、ガードが認証状態を確認する
+    V->>A: GET /api/auth/me（Cookieなし）
+    A-->>V: 401
+    V-->>U: ログインフォームを表示
+
+    U->>V: 同じJWTで再アクセス（Cookieを復元した場合など）
+    V->>A: GET /api/auth/me
+    A->>R: セッションIDが失効一覧にあるか確認
+    R-->>A: あり
+    A-->>V: 401 ログアウト済みです。
+```
+
+- 失効させるのは現在のJWTのセッションIDだけで、別のログインで発行したJWTは有効なまま残る。
+- 期限切れの記録はログアウト処理のたびに削除する。失効一覧は失効済みJWTだけを持ち、有効なセッションは保存しない。
+- ガードの認証確認では画面遷移をガードに任せ、401を受け取っても画面側の共通処理は遷移させない。これによりログアウト直後の遷移が競合しない。
 
 ## 認証必須APIでの確認項目
 
