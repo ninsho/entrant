@@ -28,7 +28,7 @@ def record_event(store: Resources, user_id: str | None, event: str):
 def auth_info(user: dict, claims: dict) -> AuthInfo:
     """ユーザー文書とクレームから、応答用のAuthInfoを組み立てる。"""
     return AuthInfo(
-        id=user["_id"], login=user["login"],
+        id=user["_id"], login=user["login"], tenant_id=user["tenant_id"],
         expires_at=datetime.fromtimestamp(claims["exp"], UTC),
     )
 
@@ -44,6 +44,7 @@ def register(body: Credentials, store: Store):
     """ユーザーを新規登録する。ログイン名が重複していれば409。"""
     user = {
         "_id": str(uuid4()), "login": body.login,
+        "tenant_id": store.settings.default_tenant,
         "password_hash": passwords.hash(body.password.get_secret_value()),
         "created_at": datetime.now(UTC),
     }
@@ -51,7 +52,7 @@ def register(body: Credentials, store: Store):
         store.db.users.insert_one(user)
     except DuplicateKeyError as exc:
         raise HTTPException(409, "このログイン名は登録済みです。") from exc
-    return UserInfo(id=user["_id"], login=user["login"])
+    return UserInfo(id=user["_id"], login=user["login"], tenant_id=user["tenant_id"])
 
 
 @password_router.post("/login", response_model=AuthInfo)
@@ -70,7 +71,7 @@ def login(body: Credentials, response: Response, store: Store):
         store.db.users.update_one({"_id": user["_id"]}, {"$set": {
             "password_hash": passwords.hash(body.password.get_secret_value()),
         }})
-    token, claims = issue_token(user["_id"], store.settings)
+    token, claims = issue_token(user["_id"], user["tenant_id"], store.settings)
     record_event(store, user["_id"], "login_success")
     response.set_cookie(
         COOKIE_NAME, token, httponly=True, secure=store.settings.cookie_secure,

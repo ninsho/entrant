@@ -9,6 +9,21 @@
     "secure": false,
     "changeOrigin": true
   },
+  "^/api/areas/[^/]+/pins(?:\\?.*)?$": {
+    "target": "http://127.0.0.1:7010",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "^/api/areas-with-pins(?:\\?.*)?$": {
+    "target": "http://127.0.0.1:7010",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "^/api/pins/[^/]+(?:\\?.*)?$": {
+    "target": "http://127.0.0.1:7010",
+    "secure": false,
+    "changeOrigin": true
+  },
   "/api/**": {
     "target": "http://127.0.0.1:8010",
     "secure": false,

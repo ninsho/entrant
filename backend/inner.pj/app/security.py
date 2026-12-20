@@ -24,12 +24,15 @@ def verify_password(hashed: str, password: str) -> bool:
         return False
 
 
-def issue_token(user_id: str, settings: Settings) -> tuple[str, dict]:
-    """ユーザー向けのJWTを発行し、トークン本体とクレームを返す。"""
+def issue_token(
+    user_id: str, tenant_id: str, settings: Settings, lifetime_seconds: int | None = None,
+) -> tuple[str, dict]:
+    """ユーザー向けのJWTを発行し、トークン本体とクレームを返す。寿命は省略時に設定値を使う。"""
     now = int(datetime.now(UTC).timestamp())
+    lifetime = lifetime_seconds or settings.token_lifetime_seconds
     claims = {
-        "sub": user_id, "sid": str(uuid4()), "iat": now,
-        "exp": now + settings.token_lifetime_seconds,
+        "sub": user_id, "tid": tenant_id, "sid": str(uuid4()), "iat": now,
+        "exp": now + lifetime,
         "iss": settings.jwt_issuer, "aud": settings.jwt_audience,
     }
     token = jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm="HS256")
@@ -50,6 +53,11 @@ class Identity:
     #: 検証に通ったJWTのクレーム。
     claims: dict
 
+    @property
+    def tenant_id(self) -> str:
+        """実行者が所属するテナントのID。データの絞り込みはこの値で行う。"""
+        return self.user["tenant_id"]
+
 
 def require_identity(request: Request) -> Identity:
     """CookieのJWTを検証し、実行者を特定する。失効・不正・ユーザー不在は401。"""
@@ -61,7 +69,7 @@ def require_identity(request: Request) -> Identity:
         claims = jwt.decode(
             token, store.settings.jwt_secret.get_secret_value(), algorithms=["HS256"],
             issuer=store.settings.jwt_issuer, audience=store.settings.jwt_audience,
-            options={"require": ["sub", "sid", "iat", "exp", "iss", "aud"], "strict_aud": True},
+            options={"require": ["sub", "tid", "sid", "iat", "exp", "iss", "aud"], "strict_aud": True},
         )
         UUID(claims["sub"])
         UUID(claims["sid"])
@@ -72,4 +80,7 @@ def require_identity(request: Request) -> Identity:
     user = store.db.users.find_one({"_id": claims["sub"]})
     if user is None:
         raise HTTPException(401, "ログインしてください。")
+    # 所属が変わった後の古いトークンで、別テナントのデータを読ませない。
+    if claims["tid"] != user.get("tenant_id"):
+        raise HTTPException(401, "認証情報が無効、または期限切れです。")
     return Identity(user, claims)

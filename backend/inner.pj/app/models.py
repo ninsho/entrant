@@ -26,6 +26,8 @@ class UserInfo(BaseModel):
     id: str
     #: ログイン名。
     login: str
+    #: 所属テナントのID。
+    tenant_id: str
 
 
 class AuthInfo(UserInfo):
@@ -51,5 +53,44 @@ class HistoryPage(BaseModel):
 
     #: このページに含まれるイベント。
     items: list[AuthEvent]
+    #: さらに続きがあるかどうか。
+    has_more: bool
+
+
+class AreaInput(BaseModel):
+    """領域の作成で受け取る入力。"""
+
+    #: 領域の名前。
+    name: str = Field(min_length=1, max_length=200)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim_name(cls, value):
+        """名前の前後の空白を取り除く。文字列以外はそのまま通す。"""
+        return value.strip() if isinstance(value, str) else value
+
+
+class AreaInfo(BaseModel):
+    """外部へ返す領域1件。所属テナントと作成者を両方示す。"""
+
+    #: 領域ID。
+    id: str
+    #: この領域が属するテナントのID。
+    tenant_id: str
+    #: 作成したユーザーのID。
+    user_id: str
+    #: 作成者のログイン名。一覧で誰の領域か分かるようにする。
+    user_login: str
+    #: 領域の名前。
+    name: str
+    #: 作成時刻。
+    created_at: datetime
+
+
+class AreaPage(BaseModel):
+    """領域取得の1ページ分の応答。"""
+
+    #: このページに含まれる領域。
+    items: list[AreaInfo]
     #: さらに続きがあるかどうか。
     has_more: bool

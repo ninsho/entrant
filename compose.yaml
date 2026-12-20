@@ -3,10 +3,15 @@ name: entrant
 services:
   outer-pj:
     build: ./backend
+    env_file: .env
     environment:
       INNER_PJ_URL: http://inner-pj:8000
+      DATABASE_URL: postgresql://outer:outer@postgres:5432/outer
     ports:
       - "127.0.0.1:7010:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=5)"]
       interval: 10s
@@ -43,6 +48,20 @@ services:
       timeout: 5s
       retries: 20
 
+  postgres:
+    image: postgres:17.2
+    environment:
+      POSTGRES_USER: outer
+      POSTGRES_PASSWORD: outer
+      POSTGRES_DB: outer
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U outer -d outer"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   redis:
     image: redis:8.2.3
     command: [redis-server, --appendonly, "yes", --appendfsync, always, --maxmemory-policy, noeviction]
@@ -56,4 +75,5 @@ services:
 
 volumes:
   mongo-data:
+  postgres-data:
   redis-data:

@@ -33,8 +33,12 @@ def connect(settings: Settings) -> Resources:
         redis.ping()
         db = mongo[settings.mongo_database]
         db.users.create_index("login", unique=True)
+        db.users.create_index("tenant_id")
         db.auth_events.create_index([
             ("user_id", ASCENDING), ("occurred_at", DESCENDING), ("_id", DESCENDING),
+        ])
+        db.areas.create_index([
+            ("tenant_id", ASCENDING), ("created_at", DESCENDING), ("_id", DESCENDING),
         ])
         return Resources(settings, mongo, db, redis)
     except Exception:

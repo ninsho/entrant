@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     #: JWTの署名鍵。32文字以上を必須とする。
     jwt_secret: SecretStr = Field(min_length=32)
+    #: ユーザーの所属先が不明なときに割り当てるテナントID。パスワード認証での登録はここに入る。
+    default_tenant: str = "default"
     #: 有効にする認証方式。パスワード認証かSSOかを切り替える。
     auth_mode: Literal["password", "sso"] = "password"
     #: JWTの発行者（iss）。

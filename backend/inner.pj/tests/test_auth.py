@@ -12,7 +12,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.config import COOKIE_NAME, Settings
 from app.main import create_app
-from app.security import passwords
+from app.security import dummy_hash, issue_token, passwords
 
 
 class AuthenticationTests(unittest.TestCase):
@@ -84,6 +84,8 @@ class AuthenticationTests(unittest.TestCase):
         token = self.client.cookies[COOKIE_NAME]
         claims = self.claims(token)
         self.assertEqual(claims["exp"] - claims["iat"], 3600)
+        self.assertEqual(claims["tid"], self.settings.default_tenant)
+        self.assertEqual(self.client.get("/api/auth/me").json()["tenant_id"], self.settings.default_tenant)
         self.assertIsNone(self.store.redis.zscore(self.settings.revocation_key, claims["sid"]))
         self.assertEqual(self.client.get("/api/auth/me").json()["id"], user["id"])
         self.assertNotIn(token, response.text)
@@ -150,7 +152,9 @@ class AuthenticationTests(unittest.TestCase):
             {**claims, "iat": claims["exp"] + 100},
             {**claims, "aud": "another-api"}, {**claims, "iss": "another-issuer"},
             {**claims, "sid": "not-a-uuid"}, {**claims, "sub": str(uuid4())},
+            {**claims, "tid": "another-tenant"},
             {key: value for key, value in claims.items() if key != "sid"},
+            {key: value for key, value in claims.items() if key != "tid"},
         ]
         for changed in variants:
             with self.subTest(changed_claims=set(changed)):
@@ -231,6 +235,125 @@ class AuthenticationTests(unittest.TestCase):
         """MongoDB障害時のログインは503を返す。"""
         with patch("pymongo.collection.Collection.find_one", side_effect=AutoReconnect("offline")):
             self.assertEqual(self.client.post("/api/auth/login", json=self.credentials).status_code, 503)
+
+
+class AreaTests(unittest.TestCase):
+    """領域APIが、読みをテナント単位・書き換えを本人単位で扱うことを確かめる。"""
+
+    @classmethod
+    def setUpClass(cls):
+        """テスト専用のDB名と失効キーでアプリを起動する。"""
+        suffix = uuid4().hex
+        cls.settings = Settings(
+            jwt_secret="test-secret-" + "a" * 64,
+            auth_mode="password",
+            mongo_database=f"inner_test_{suffix}", revocation_key=f"test:{suffix}:revoked_tokens",
+            allowed_origins=["http://testserver"],
+        )
+        cls.application = create_app(cls.settings)
+        cls.client = TestClient(cls.application, headers={"Origin": "http://testserver"})
+        cls.client.__enter__()
+        cls.store = cls.application.state.resources
+
+    @classmethod
+    def tearDownClass(cls):
+        """テストで作ったデータベースと失効キーを削除し、クライアントを閉じる。"""
+        try:
+            cls.store.mongo.drop_database(cls.settings.mongo_database)
+            cls.store.redis.delete(cls.settings.revocation_key)
+        finally:
+            cls.client.__exit__(None, None, None)
+
+    def setUp(self):
+        """各テストの前にCookieを捨てる。"""
+        self.client.cookies.clear()
+
+    def create_user(self, tenant_id):
+        """指定テナントのユーザーを直接作成する。SSO発行相当の、パスワードを使わない作り方。"""
+        user = {
+            "_id": str(uuid4()), "login": f"user-{uuid4().hex}", "tenant_id": tenant_id,
+            "password_hash": dummy_hash, "created_at": datetime.now(UTC),
+        }
+        self.store.db.users.insert_one(user)
+        return user
+
+    def sign_in(self, user):
+        """ユーザーのトークンを発行し、以降のリクエストで使うCookieに設定する。"""
+        token, _ = issue_token(user["_id"], user["tenant_id"], self.settings)
+        self.client.cookies.clear()
+        self.client.cookies.set(COOKIE_NAME, token, domain="testserver.local", path="/api")
+
+    def post_area(self, name):
+        """領域を1件作成し、応答を返す。"""
+        response = self.client.post("/api/areas", json={"name": name})
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def test_areas_are_shared_in_tenant_and_hidden_across_tenants(self):
+        """同じテナントの領域は作成者が違っても見え、別テナントの領域は見えない。"""
+        alice = self.create_user("tenant-a")
+        bob = self.create_user("tenant-a")
+        carol = self.create_user("tenant-b")
+        self.sign_in(alice)
+        created = self.post_area("アリスの領域")
+        self.assertEqual(created["tenant_id"], "tenant-a")
+        self.assertEqual(created["user_id"], alice["_id"])
+        self.sign_in(bob)
+        self.post_area("ボブの領域")
+        items = self.client.get("/api/areas").json()["items"]
+        self.assertEqual([item["name"] for item in items], ["ボブの領域", "アリスの領域"])
+        self.assertEqual({item["user_login"] for item in items}, {alice["login"], bob["login"]})
+        self.sign_in(carol)
+        self.assertEqual(self.client.get("/api/areas").json(), {"items": [], "has_more": False})
+
+    def test_single_area_is_visible_in_tenant_only(self):
+        """1件取得は同一テナントなら他人の領域も返し、別テナントには404を返す。"""
+        alice = self.create_user("tenant-a")
+        bob = self.create_user("tenant-a")
+        carol = self.create_user("tenant-b")
+        self.sign_in(alice)
+        area = self.post_area("アリスの領域")
+        self.sign_in(bob)
+        found = self.client.get(f'/api/areas/{area["id"]}')
+        self.assertEqual(found.status_code, 200, found.text)
+        self.assertEqual(found.json(), area)
+        self.assertEqual(found.json()["user_login"], alice["login"])
+        self.sign_in(carol)
+        self.assertEqual(self.client.get(f'/api/areas/{area["id"]}').status_code, 404)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.get(f'/api/areas/{area["id"]}').status_code, 401)
+
+    def test_only_the_author_can_delete_within_the_tenant(self):
+        """削除できるのは作成者だけ。同一テナントの他人は403、別テナントは存在を伏せて404。"""
+        alice = self.create_user("tenant-a")
+        bob = self.create_user("tenant-a")
+        carol = self.create_user("tenant-b")
+        self.sign_in(alice)
+        area = self.post_area("消せるのは本人だけ")
+        self.sign_in(bob)
+        self.assertEqual(self.client.delete(f'/api/areas/{area["id"]}').status_code, 403)
+        self.sign_in(carol)
+        self.assertEqual(self.client.delete(f'/api/areas/{area["id"]}').status_code, 404)
+        self.sign_in(alice)
+        self.assertEqual(self.client.delete(f'/api/areas/{area["id"]}').status_code, 204)
+        self.assertEqual(self.client.delete(f'/api/areas/{area["id"]}').status_code, 404)
+
+    def test_areas_require_authentication_and_validate_input(self):
+        """未認証は401、入力不正は422で拒む。テナントや作成者は入力から受け取らない。"""
+        self.assertEqual(self.client.get("/api/areas").status_code, 401)
+        self.assertEqual(self.client.post("/api/areas", json={"name": "未認証"}).status_code, 401)
+        alice = self.create_user("tenant-a")
+        self.sign_in(alice)
+        for body in ({"name": "   "}, {"name": "x" * 201}, {}):
+            with self.subTest(body=body):
+                self.assertEqual(self.client.post("/api/areas", json=body).status_code, 422)
+        created = self.client.post("/api/areas", json={
+            "name": "入力の指定は無視される", "tenant_id": "tenant-b", "user_id": str(uuid4()),
+        })
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertEqual(created.json()["tenant_id"], "tenant-a")
+        self.assertEqual(created.json()["user_id"], alice["_id"])
+        self.assertEqual(self.client.get("/api/areas?limit=101").status_code, 422)
 
 
 if __name__ == "__main__":
