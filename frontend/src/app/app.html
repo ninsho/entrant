@@ -25,5 +25,10 @@
       <router-outlet />
     }
   </main>
-  <footer>認証の学習プロジェクト</footer>
+  <footer>
+    認証の学習プロジェクト
+    @if (version(); as currentVersion) {
+      <span> · outer.pj v{{ currentVersion }}</span>
+    }
+  </footer>
 </div>

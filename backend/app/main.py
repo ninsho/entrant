@@ -1,4 +1,4 @@
-"""outer.pj: ログイン要求だけをinner.pjへ中継する。"""
+"""outer.pj: バージョンを返し、ログイン要求をinner.pjへ中継する。"""
 
 from contextlib import asynccontextmanager
 import os
@@ -21,11 +21,15 @@ def create_app(inner_client: httpx.AsyncClient | None = None) -> FastAPI:
             if inner_client is None:
                 await client.aclose()
 
-    application = FastAPI(title="outer.pj", lifespan=lifespan)
+    application = FastAPI(title="outer.pj", version="0.1.0", lifespan=lifespan)
 
     @application.get("/healthz", include_in_schema=False)
     def health():
         return {"status": "ok"}
+
+    @application.get("/api/version")
+    def version(request: Request):
+        return {"version": request.app.version}
 
     @application.post(
         "/api/auth/login",

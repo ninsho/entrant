@@ -3,7 +3,7 @@
 ログイン名・パスワードによる認証を学ぶプロジェクト。
 
 - `frontend/`：Angular 20.3.36。モノクロの画面とシンプルなSCSS。
-- `backend/`：outer.pj。ログイン要求だけをinner.pjへ中継するFastAPI。
+- `backend/`：outer.pj。自身のバージョンを返し、ログイン要求をinner.pjへ中継するFastAPI。
 - `backend/inner.pj/`：認証APIの inner.pj。Python 3.12系・FastAPI 0.143.0。
 - MongoDB 8.0.15：ユーザー・認証履歴。Redis 8.2.3：失効済みJWT。
 
@@ -21,11 +21,11 @@ npm run app
 個別に起動する場合、`npm run inner-pj` でinner.pjと必要なDB、`npm run backend` でouter.pjを起動する。outer.pjはinner.pjとは独立して起動できるが、ログインの中継にはinner.pjの起動が必要。
 
 - 画面：http://localhost:4200
-- outer.pj：http://localhost:7010/docs（ログインの中継）
+- outer.pj：http://localhost:7010/docs（バージョン取得・ログインの中継）
 - inner.pj：http://localhost:8010/docs（認証API）
 - 初期ユーザーは作らない。画面の「登録」からアカウントを作成する。
 
-フロントはログインだけを7010番のouter.pjへ、その他の `/api` を8010番のinner.pjへ転送する。inner.pjの公開ポートを変える場合は `.env` と `frontend/proxy.config.json` の両方を変更する。
+フロントは `/api/auth/login` と `/api/version` を7010番のouter.pjへ、その他の `/api` を8010番のinner.pjへ転送する。`GET /api/version` はouter.pj自身のバージョンを `{"version":"0.1.0"}` の形式で返し、inner.pjには問い合わせない。画面の共通フッターに取得したバージョンを表示する。inner.pjの公開ポートを変える場合は `.env` と `frontend/proxy.config.json` の両方を変更する。
 別のホスト名でアクセスする場合は、そのOriginを `.env` の `ALLOWED_ORIGINS` に追加してinner.pjを再作成する。既存の `.env` から7010番のouter.pjのAPI仕様画面を利用する場合も、そのOriginを追加する。
 
 ## 認証

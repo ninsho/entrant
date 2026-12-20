@@ -1,8 +1,8 @@
 # outer.pj でラップしたログインのシーケンス
 
-`outer.pj`（FastAPI）は、ログイン要求だけを `inner.pj` へ中継する前段のAPI。登録・認証状態の確認・ログアウト・履歴は中継せず、画面から直接 `inner.pj` を呼ぶ。登録・ログアウトそのものの流れは[01_seq_inner.pj.md](01_seq_inner.pj.md)のとおり。
+`outer.pj`（FastAPI）は、自身のバージョンを返し、ログイン要求を `inner.pj` へ中継する前段のAPI。登録・認証状態の確認・ログアウト・履歴は中継せず、画面から直接 `inner.pj` を呼ぶ。登録・ログアウトそのものの流れは[01_seq_inner.pj.md](01_seq_inner.pj.md)のとおり。
 
-- 画面は4200番、`outer.pj` は7010番、`inner.pj` は8010番。開発サーバーが `/api/auth/login` だけを7010番へ、その他の `/api/**` を8010番へ転送する。ブラウザからはどちらも同一オリジンになる。
+- 画面は4200番、`outer.pj` は7010番、`inner.pj` は8010番。開発サーバーが `/api/auth/login` と `/api/version` を7010番へ、その他の `/api/**` を8010番へ転送する。ブラウザからはどちらも同一オリジンになる。
 - コンテナ間では `outer.pj` が `INNER_PJ_URL`（既定は `http://inner-pj:8000`）へ接続する。`inner.pj` の8010番はホストにも公開されているが、中継はコンテナ名で行う。
 - `outer.pj` はJWTを発行も検証もしない。`inner.pj` が返した `Set-Cookie` をそのまま転送するだけで、Cookieの中身は読まない。
 - Origin の検証は中継先の `inner.pj` が行う。`outer.pj` は受け取った `Origin` をそのまま転送する。
@@ -82,20 +82,21 @@ sequenceDiagram
 | 要求 | 経路 | 備考 |
 | --- | --- | --- |
 | `POST /api/auth/login` | 画面 → outer.pj → inner.pj | 中継するのはこれだけ |
+| `GET /api/version` | 画面 → outer.pj | outer.pj自身のバージョンを返す |
 | `POST /api/auth/register` | 画面 → inner.pj | outer.pj では404 |
 | `GET /api/auth/me` | 画面 → inner.pj | outer.pj では404 |
 | `POST /api/auth/logout` | 画面 → inner.pj | outer.pj では404 |
 | 履歴の取得 | 画面 → inner.pj | outer.pj では404 |
 | `GET /healthz` | 起動確認 | 中継先を呼ばず、自身の状態だけを返す |
 
-`outer.pj` は `/api/auth/login` 以外の経路を定義しない。経路の切り分けは開発サーバーの転送設定（`frontend/proxy.config.json`）で行う。
+`GET /api/version` は `{"version":"0.1.0"}` を返す。`inner.pj` には問い合わせない。経路の切り分けは開発サーバーの転送設定（`frontend/proxy.config.json`）で行う。
 
 ## 設定で合わせる箇所
 
 | 項目 | 置き場所 | 内容 |
 | --- | --- | --- |
 | 中継先 | `compose.yaml` の `INNER_PJ_URL` | 既定は `http://inner-pj:8000` |
-| 画面からの転送先 | `frontend/proxy.config.json` | ログインは7010番、その他の `/api/**` は8010番 |
+| 画面からの転送先 | `frontend/proxy.config.json` | ログインとバージョン取得は7010番、その他の `/api/**` は8010番 |
 | 許可するOrigin | `.env` の `ALLOWED_ORIGINS` | 7010番のAPI仕様画面からログインを試す場合は、そのOriginも追加する |
 
 `inner.pj` の公開ポートを変える場合は `.env` と `frontend/proxy.config.json` の両方を変更する。

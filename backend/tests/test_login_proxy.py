@@ -7,6 +7,16 @@ from app.main import create_app
 
 
 class LoginProxyTests(unittest.TestCase):
+    def test_version_is_returned_without_contacting_inner(self):
+        def inner(request: httpx.Request) -> httpx.Response:
+            self.fail(f"inner.pj was called: {request.url}")
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(inner), base_url="http://inner-pj:8000")
+        with TestClient(create_app(client)) as outer:
+            response = outer.get("/api/version")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"version": "0.1.0"})
+
     def test_only_login_is_forwarded_with_body_origin_and_cookie_response(self):
         forwarded = []
 
