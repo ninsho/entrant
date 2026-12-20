@@ -38,12 +38,17 @@ export function errorMessage(error: unknown): string {
   return '処理に失敗しました。もう一度お試しください。';
 }
 
+/** 認証APIの呼び出し口。ログイン中のユーザーをアプリ全体へ共有する。 */
 @Injectable({providedIn: 'root'})
 export class AuthService {
+  /** 認証APIの呼び出しに使うHTTPクライアント。 */
   private readonly http = inject(HttpClient);
+  /** ログイン中のユーザー。未ログイン時はnull。 */
   readonly user = signal<AuthUser | null>(null);
+  /** サーバーへ到達できないときに画面へ出すメッセージ。 */
   readonly connectionError = signal('');
 
+  /** Cookieのセッションからログイン状態を復元する。ガードから呼ぶ。 */
   async restore(): Promise<boolean> {
     try {
       await this.verify(false);
@@ -56,15 +61,18 @@ export class AuthService {
     }
   }
 
+  /** ユーザーを新規登録する。登録だけでログイン状態にはしない。 */
   register(login: string, password: string): Promise<unknown> {
     return firstValueFrom(this.http.post('/api/auth/register', {login, password}));
   }
 
+  /** ログインし、取得したユーザーを保持する。 */
   async login(login: string, password: string): Promise<void> {
     this.user.set(await firstValueFrom(this.http.post<AuthUser>('/api/auth/login', {login, password})));
     this.connectionError.set('');
   }
 
+  /** セッションの有効性をサーバーへ確認する。失敗時にログイン画面へ戻すかを選べる。 */
   async verify(redirectOnFailure = true): Promise<AuthUser> {
     const user = await firstValueFrom(this.http.get<AuthUser>('/api/auth/me', {
       context: new HttpContext().set(skipAuthRedirect, !redirectOnFailure)
@@ -73,11 +81,13 @@ export class AuthService {
     return user;
   }
 
+  /** ログアウトし、保持しているユーザーを破棄する。 */
   async logout(): Promise<void> {
     await firstValueFrom(this.http.post('/api/auth/logout', {}));
     this.user.set(null);
   }
 
+  /** 認証イベント履歴を20件ずつ取得する。 */
   history(offset: number): Promise<HistoryPage> {
     return firstValueFrom(this.http.get<HistoryPage>('/api/auth/history', {params: {limit: 20, offset}}));
   }

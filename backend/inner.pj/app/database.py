@@ -9,13 +9,20 @@ from .config import Settings
 
 @dataclass
 class Resources:
+    """アプリが使う設定と外部接続をまとめて持ち回るための入れ物。"""
+
+    #: 読み込み済みの設定値。
     settings: Settings
+    #: MongoDBのクライアント。終了時に閉じる。
     mongo: MongoClient
+    #: 実際に読み書きするデータベース。
     db: Database
+    #: 失効トークン管理に使うRedis接続。
     redis: Redis
 
 
 def connect(settings: Settings) -> Resources:
+    """MongoDBとRedisへ接続し、索引を用意してResourcesを返す。失敗時は接続を閉じる。"""
     mongo = MongoClient(settings.mongo_url, tz_aware=True, serverSelectionTimeoutMS=3000)
     redis = Redis.from_url(
         settings.redis_url, decode_responses=True,

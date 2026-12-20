@@ -8,8 +8,10 @@ import httpx
 
 
 def create_app(inner_client: httpx.AsyncClient | None = None) -> FastAPI:
+    """outer.pjのアプリを組み立てる。テストではinner.pjへのクライアントを差し替える。"""
     @asynccontextmanager
     async def lifespan(application: FastAPI):
+        """inner.pjへのHTTPクライアントを用意し、自前で作った場合は終了時に閉じる。"""
         client = inner_client or httpx.AsyncClient(
             base_url=os.environ.get("INNER_PJ_URL", "http://inner-pj:8000"),
             timeout=httpx.Timeout(5.0, connect=2.0),
@@ -25,10 +27,12 @@ def create_app(inner_client: httpx.AsyncClient | None = None) -> FastAPI:
 
     @application.get("/healthz", include_in_schema=False)
     def health():
+        """死活監視用。outer.pj単体の応答を返す。"""
         return {"status": "ok"}
 
     @application.get("/api/version")
     def version(request: Request):
+        """outer.pj自身のバージョンを返す。inner.pjへは問い合わせない。"""
         return {"version": request.app.version}
 
     @application.post(
@@ -43,6 +47,7 @@ def create_app(inner_client: httpx.AsyncClient | None = None) -> FastAPI:
         }},
     )
     async def login(request: Request):
+        """ログイン要求をinner.pjへ中継し、Cookieと主要ヘッダを引き継いで返す。"""
         headers = {
             name: request.headers[name]
             for name in ("content-type", "origin", "accept")

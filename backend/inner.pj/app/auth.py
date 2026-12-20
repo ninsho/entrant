@@ -18,6 +18,7 @@ CurrentUser = Annotated[Identity, Depends(require_identity)]
 
 
 def record_event(store: Resources, user_id: str | None, event: str):
+    """認証イベントを履歴として1件記録する。"""
     store.db.auth_events.insert_one({
         "_id": str(uuid4()), "user_id": user_id,
         "event": event, "occurred_at": datetime.now(UTC),
@@ -25,6 +26,7 @@ def record_event(store: Resources, user_id: str | None, event: str):
 
 
 def auth_info(user: dict, claims: dict) -> AuthInfo:
+    """ユーザー文書とクレームから、応答用のAuthInfoを組み立てる。"""
     return AuthInfo(
         id=user["_id"], login=user["login"],
         expires_at=datetime.fromtimestamp(claims["exp"], UTC),
@@ -33,11 +35,13 @@ def auth_info(user: dict, claims: dict) -> AuthInfo:
 
 @router.get("/config")
 def auth_config(store: Store):
+    """有効な認証方式を返す。画面はこれを見て表示を切り替える。"""
     return {"mode": store.settings.auth_mode}
 
 
 @password_router.post("/register", status_code=201, response_model=UserInfo)
 def register(body: Credentials, store: Store):
+    """ユーザーを新規登録する。ログイン名が重複していれば409。"""
     user = {
         "_id": str(uuid4()), "login": body.login,
         "password_hash": passwords.hash(body.password.get_secret_value()),
@@ -52,6 +56,7 @@ def register(body: Credentials, store: Store):
 
 @password_router.post("/login", response_model=AuthInfo)
 def login(body: Credentials, response: Response, store: Store):
+    """パスワードを照合し、成功ならトークンをCookieへ設定する。失敗は理由を伏せて401。"""
     user = store.db.users.find_one({"login": body.login})
     valid = verify_password(
         user["password_hash"] if user else dummy_hash, body.password.get_secret_value(),
@@ -76,11 +81,13 @@ def login(body: Credentials, response: Response, store: Store):
 
 @router.get("/me", response_model=AuthInfo)
 def me(identity: CurrentUser):
+    """現在のセッションのユーザー情報と期限を返す。"""
     return auth_info(identity.user, identity.claims)
 
 
 @router.post("/logout", status_code=204)
 def logout(identity: CurrentUser, store: Store, response: Response):
+    """現在のトークンを失効させ、期限切れの失効記録を掃除してCookieを削除する。"""
     now = int(datetime.now(UTC).timestamp())
     with store.redis.pipeline(transaction=True) as pipeline:
         pipeline.zadd(store.settings.revocation_key, {identity.claims["sid"]: identity.claims["exp"]})
@@ -99,6 +106,7 @@ def history(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
+    """実行者本人の認証履歴を新しい順に返す。limit+1件読み、続きの有無を判定する。"""
     entries = list(store.db.auth_events.find({"user_id": identity.user["_id"]})
                    .sort([("occurred_at", -1), ("_id", -1)]).skip(offset).limit(limit + 1))
     return HistoryPage(

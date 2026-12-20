@@ -16,8 +16,11 @@ from app.security import passwords
 
 
 class AuthenticationTests(unittest.TestCase):
+    """認証APIの振る舞いを、実際のMongoDB・Redisに対して確かめる。"""
+
     @classmethod
     def setUpClass(cls):
+        """テスト専用のDB名と失効キーでアプリを起動する。"""
         suffix = uuid4().hex
         cls.settings = Settings(
             jwt_secret="test-secret-" + "a" * 64,
@@ -32,6 +35,7 @@ class AuthenticationTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        """テストで作ったデータベースと失効キーを削除し、クライアントを閉じる。"""
         try:
             cls.store.mongo.drop_database(cls.settings.mongo_database)
             cls.store.redis.delete(cls.settings.revocation_key)
@@ -39,28 +43,34 @@ class AuthenticationTests(unittest.TestCase):
             cls.client.__exit__(None, None, None)
 
     def setUp(self):
+        """各テストの前にCookieを捨て、重複しない資格情報を用意する。"""
         self.client.cookies.clear()
         self.credentials = {"login": f"user-{uuid4().hex}", "password": "example-password-123"}
 
     def register(self):
+        """用意した資格情報で登録し、作成されたユーザーを返す。"""
         response = self.client.post("/api/auth/register", json=self.credentials)
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
     def login(self):
+        """用意した資格情報でログインし、応答を返す。"""
         response = self.client.post("/api/auth/login", json=self.credentials)
         self.assertEqual(response.status_code, 200, response.text)
         return response
 
     def use_token(self, token):
+        """以降のリクエストで使うトークンを差し替える。"""
         self.client.cookies.clear()
         self.client.cookies.set(COOKIE_NAME, token, domain="testserver.local", path="/api")
 
     def claims(self, token):
+        """トークンを検証付きで復号し、クレームを取り出す。"""
         return jwt.decode(token, self.settings.jwt_secret.get_secret_value(), algorithms=["HS256"],
                           audience=self.settings.jwt_audience, issuer=self.settings.jwt_issuer)
 
     def test_registration_login_restore_and_cookie(self):
+        """登録からログインまでの一連と、Cookie属性・クレーム・保存内容を確かめる。"""
         self.assertEqual(self.client.get("/api/auth/config").json(), {"mode": "password"})
         self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
         user = self.register()
@@ -83,6 +93,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertNotIn("password_hash", response.json())
 
     def test_sso_mode_disables_password_routes(self):
+        """SSOモードでは登録とログインのAPIが現れない。"""
         sso_app = create_app(self.settings.model_copy(update={"auth_mode": "sso"}))
         with TestClient(sso_app, headers={"Origin": "http://testserver"}) as client:
             self.assertEqual(client.get("/api/auth/config").json(), {"mode": "sso"})
@@ -90,6 +101,7 @@ class AuthenticationTests(unittest.TestCase):
             self.assertEqual(client.post("/api/auth/login", json=self.credentials).status_code, 404)
 
     def test_duplicate_and_trimmed_case_sensitive_login(self):
+        """ログイン名は前後の空白を除いて重複判定し、大文字小文字は別名として扱う。"""
         self.credentials["login"] = "  " + self.credentials["login"] + "  "
         user = self.register()
         self.assertEqual(user["login"], self.credentials["login"].strip())
@@ -99,6 +111,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/auth/register", json=self.credentials).status_code, 201)
 
     def test_password_is_not_trimmed(self):
+        """パスワードの前後の空白は意味を持ち、取り除かれない。"""
         self.credentials["password"] = "  example-password  "
         self.register()
         self.login()
@@ -106,6 +119,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/auth/login", json=self.credentials).status_code, 401)
 
     def test_failed_login_does_not_reveal_user_existence_and_records_failure(self):
+        """既知・未知どちらのログイン名でも同じ401を返し、失敗は履歴に残す。"""
         user = self.register()
         body = {**self.credentials, "password": "wrong-password"}
         known = self.client.post("/api/auth/login", json=body)
@@ -117,6 +131,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(self.store.db.auth_events.count_documents({"user_id": user["id"], "event": "login_failure"}), 1)
 
     def test_invalid_inputs_do_not_echo_password(self):
+        """検証エラーの応答にパスワードや入力値を含めない。"""
         for body in ({**self.credentials, "password": "secret"}, {**self.credentials, "login": " "},
                      {**self.credentials, "password": "p" * 129}):
             with self.subTest(body_field_lengths={key: len(value) for key, value in body.items()}):
@@ -126,6 +141,7 @@ class AuthenticationTests(unittest.TestCase):
                 self.assertNotIn('"input"', response.text)
 
     def test_token_validation(self):
+        """クレームの改変や鍵・署名方式の違いを、いずれも401として拒む。"""
         self.register()
         self.login()
         claims = self.claims(self.client.cookies[COOKIE_NAME])
@@ -146,6 +162,7 @@ class AuthenticationTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
 
     def test_logout_revokes_only_current_token_and_cleans_expired_records(self):
+        """ログアウトは使用中のトークンだけを失効させ、期限切れの失効記録を掃除する。"""
         self.register()
         self.login()
         first = self.client.cookies[COOKIE_NAME]
@@ -166,6 +183,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/auth/me").status_code, 200)
 
     def test_history_is_private_and_paginated(self):
+        """履歴は本人の分だけを返し、limit・offsetで区切る。範囲外の指定は422。"""
         first_user = self.register()
         self.login()
         self.client.post("/api/auth/logout")
@@ -188,6 +206,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(set(other[0]), {"id", "event", "occurred_at"})
 
     def test_origin_protection(self):
+        """許可外のOriginやOrigin欠落の更新系リクエストを403で拒む。"""
         for origin in ("https://other.example", "null", ""):
             response = self.client.post("/api/auth/register", json=self.credentials, headers={"Origin": origin})
             self.assertEqual(response.status_code, 403)
@@ -196,6 +215,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(self.client.send(request).status_code, 403)
 
     def test_redis_failure_never_allows_authentication_or_logout(self):
+        """Redis障害時は認証もログアウトも通さず503を返し、Cookieも発行しない。"""
         self.register()
         self.login()
         with patch.object(self.store.redis, "zscore", side_effect=RedisConnectionError("offline")):
@@ -208,6 +228,7 @@ class AuthenticationTests(unittest.TestCase):
             self.assertNotIn(COOKIE_NAME, self.client.cookies)
 
     def test_mongo_failure_returns_service_unavailable(self):
+        """MongoDB障害時のログインは503を返す。"""
         with patch("pymongo.collection.Collection.find_one", side_effect=AutoReconnect("offline")):
             self.assertEqual(self.client.post("/api/auth/login", json=self.credentials).status_code, 503)
 

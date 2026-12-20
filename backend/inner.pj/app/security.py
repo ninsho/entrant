@@ -17,6 +17,7 @@ dummy_hash = passwords.hash(uuid4().hex)
 
 
 def verify_password(hashed: str, password: str) -> bool:
+    """ハッシュとパスワードが一致するか調べる。不一致は例外ではなくFalseで返す。"""
     try:
         return passwords.verify(hashed, password)
     except VerificationError:
@@ -24,6 +25,7 @@ def verify_password(hashed: str, password: str) -> bool:
 
 
 def issue_token(user_id: str, settings: Settings) -> tuple[str, dict]:
+    """ユーザー向けのJWTを発行し、トークン本体とクレームを返す。"""
     now = int(datetime.now(UTC).timestamp())
     claims = {
         "sub": user_id, "sid": str(uuid4()), "iat": now,
@@ -35,16 +37,22 @@ def issue_token(user_id: str, settings: Settings) -> tuple[str, dict]:
 
 
 def resources(request: Request) -> Resources:
+    """起動時に用意した接続一式をリクエストから取り出す依存関数。"""
     return request.app.state.resources
 
 
 @dataclass
 class Identity:
+    """検証済みトークンから得た、リクエスト実行者の情報。"""
+
+    #: MongoDBから取得したユーザー文書。
     user: dict
+    #: 検証に通ったJWTのクレーム。
     claims: dict
 
 
 def require_identity(request: Request) -> Identity:
+    """CookieのJWTを検証し、実行者を特定する。失効・不正・ユーザー不在は401。"""
     store = resources(request)
     token = request.cookies.get(COOKIE_NAME)
     if not token or len(token) > 8192:
