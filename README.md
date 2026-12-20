@@ -30,14 +30,53 @@ npm run app
 
 ## 認証
 
-認証方式は `.env` の `AUTH_MODE` で選ぶ。現在は `password`。`sso` にするとログイン・登録画面に「SSO認証は準備中です。」と表示し、inner.pj のパスワード登録・ログインAPIも無効になる。設定変更後は `npm run inner-pj` でinner.pjを再作成し、画面を再読み込みする。SSOログイン自体は今後実装する。
+認証方式は `.env` の `AUTH_MODE` で選ぶ。既定は `password`。切り替えたら `npm run inner-pj` と `npm run backend` で両方を再作成し、画面を再読み込みする。
+
+### パスワード認証（`AUTH_MODE=password`）
+
 
 パスワードはArgon2idでハッシュ化する。ログイン成功時に1時間有効なHS256のJWTをHttpOnly Cookieへ設定する。
 ログアウト時はRedisのSorted SetにセッションIDと有効期限を記録し、同じJWTの再利用を拒否する。
 ユーザー情報・認証状態・自分のログイン履歴を画面から確認できる。
 
+### SSO認証（`AUTH_MODE=sso`）
+
+Microsoft Entra ID でサインインする。パスワードの登録・ログインAPIは生えなくなるため、SSOを迂回できない。
+画面はMSALでEntraのアクセストークンを取得し、`Authorization: Bearer` でouter.pjへ渡す。IDトークンは使わない。
+outer.pjはJWKSの公開鍵で署名を検証し、`aud`・`iss`・`tid`・`ver`・`azp`・`scp` まで確認したうえで、
+inner.pjの発行専用の口から短命セッションを受け取り、そのSet-Cookieをそのまま画面へ返す。
+利用者の照合にはEntraの `oid` を使い、表示とログイン名にはメール相当の値を使う。
+既存の利用者とログイン名が衝突した場合は自動で紐付けず409で止め、衝突の事実をouter.pjの `sso_events` に残す。
+
+Entra側には画面用（SPA）とAPI用でアプリ登録を分けて用意する。同じ登録を使い回さない。
+API用の登録はマニフェストの `requestedAccessTokenVersion` を `2` にする。1のままだと `ver` と `aud` が食い違い401になる。
+画面用の登録にはリダイレクトURI（既定は `http://localhost:4200/`）をSPA種別で登録し、API用が公開するスコープの委任許可を与える。
+Graphの `User.Read` もログイン時にまとめて要求するため、同じ登録に委任許可が要る。
+
+`.env` に設定する項目は次のとおり。`SSO_ISSUER_SECRET` は `npm run env` が生成する。
+
+| 変数 | 内容 |
+| --- | --- |
+| `SSO_ISSUER_SECRET` | inner.pjの発行口をouter.pjだけに限るための共有シークレット |
+| `SSO_SESSION_LIFETIME_SECONDS` | SSOで発行するセッションの寿命（秒）。60〜3600。既定は900 |
+| `ENTRA_TENANT_ID` | ディレクトリ（テナント）ID |
+| `ENTRA_API_CLIENT_ID` | API用アプリ登録のクライアントID。トークンの `aud` に相当 |
+| `ENTRA_SPA_CLIENT_ID` | 画面用アプリ登録のクライアントID。トークンの `azp` に相当 |
+| `ENTRA_SCOPE` | API用が公開する委任スコープ名。既定は `access_as_user` |
+| `ENTRA_REDIRECT_URI` | Entraから戻る先。既定は `http://localhost:4200/` |
+
+画面は `http://localhost:4200` で開く。LANのIPアドレスで開くとブラウザが `crypto.subtle` を使わせず、MSALがPKCEを作れない。
+別端末から試す場合は、その端末に `localhost:4200` として見せる（SSHのポート転送やVS Codeのポート転送）。
+
+Entraでユーザーを無効化しても、発行済みのセッションは寿命が尽きるまで有効。outer.pjはログイン時にしかEntraを見ない。
+ログアウトはinner.pjのセッションを失効させるだけで、Entraのサインアウトまでは飛ばさない。
+
+### 共通
+
 `.env` は生成した共通鍵を含み、Gitの対象外。HTTPS環境では `COOKIE_SECURE=true` にする。
 JWTや共通鍵をフロントへ公開するAPIは用意していない。更新系APIには許可した `Origin` ヘッダーが必要。
+inner.pjの署名鍵 `JWT_SECRET` はouter.pjへ渡さない。HS256は署名鍵と検証鍵が同じで、渡すとouter.pjが任意の利用者のトークンを偽造できるため、
+`compose.yaml` ではouter.pjに `.env` を丸ごと渡さず、読む変数だけを名指ししている。
 
 ## 確認・停止
 
@@ -45,8 +84,16 @@ outer.pjとinner.pjのテスト、本番用ビルド、画面テストをまと�
 初回は必要に応じて `npx playwright install chromium` を実行する。
 
 ```bash
-npm run test
+npm run test          # 認証方式に依存しない分。どちらのモードでも通る
+npm run test:password # パスワード系の画面テスト。一時的にpasswordへ切り替えて実行する
+npm run test:all      # 上の2つを順に実行する
 ```
+
+画面テストのうち、登録・ログインを操作するものは `@password` の印を付けてある。
+inner.pjにパスワードAPIが生えていないと成立しないため、`npm run test` からは外してある。
+`npm run test:password` は `.env` を `password` へ書き換えてコンテナを作り直し、終了時に元のモードへ戻す。
+途中で失敗しても戻すが、戻しに失敗した場合は `npm run inner-pj` と `npm run backend` で手動で戻す。
+既に `password` のときは切り替えずそのまま実行する。
 
 APIの統合テストは一時DB・専用のRedisキーだけを作成・削除する。
 画面テストは作成したテスト用ユーザー・履歴を終了時に削除する。

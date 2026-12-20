@@ -27,6 +27,16 @@ CREATE TABLE IF NOT EXISTS pins (
 );
 
 CREATE INDEX IF NOT EXISTS pins_area_idx ON pins (tenant_id, area_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS sso_events (
+    id uuid PRIMARY KEY,
+    occurred_at timestamptz NOT NULL DEFAULT now(),
+    event text NOT NULL,
+    tenant_id text NOT NULL,
+    entra_oid text NOT NULL,
+    user_id text
+);
+CREATE INDEX IF NOT EXISTS sso_events_time_idx ON sso_events (occurred_at DESC);
 """
 
 

@@ -1,7 +1,13 @@
 <section class="panel narrow">
   @if (authMode.mode() === 'sso') {
     <h1>SSO認証</h1>
-    <p class="message" role="status">SSO認証は準備中です。</p>
+    <p class="muted">Microsoft Entra ID でサインインしてください。</p>
+    @if (sso.loginError() || error()) {
+      <p class="message" role="alert">{{ error() || sso.loginError() }}</p>
+    }
+    <button class="primary" type="button" (click)="signInWithEntra()" [disabled]="busy()">
+      {{ busy() ? '移動中…' : 'Microsoft でログイン' }}
+    </button>
   } @else {
     <h1>{{ registering ? 'ユーザー登録' : 'ログイン' }}</h1>
     <p class="muted">{{ registering ? 'ログイン名とパスワードを登録してください。' : '登録したアカウントでログインしてください。' }}</p>

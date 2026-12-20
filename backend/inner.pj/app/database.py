@@ -33,6 +33,10 @@ def connect(settings: Settings) -> Resources:
         redis.ping()
         db = mongo[settings.mongo_database]
         db.users.create_index("login", unique=True)
+        db.users.create_index(
+            [("tenant_id", ASCENDING), ("external_id", ASCENDING)],
+            unique=True, partialFilterExpression={"external_id": {"$exists": True}},
+        )
         db.users.create_index("tenant_id")
         db.auth_events.create_index([
             ("user_id", ASCENDING), ("occurred_at", DESCENDING), ("_id", DESCENDING),

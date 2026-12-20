@@ -7,7 +7,7 @@ from pymongo.errors import PyMongoError
 from redis.exceptions import RedisError
 
 from .areas import router as areas_router
-from .auth import password_router, router
+from .auth import password_router, router, sso_router
 from .config import Settings
 from .database import connect
 
@@ -32,11 +32,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(areas_router)
     if effective_settings.auth_mode == "password":
         application.include_router(password_router)
+    else:
+        application.include_router(sso_router)
 
     @application.middleware("http")
     async def protect_requests(request: Request, call_next):
         """更新系リクエストのOriginを検査し、応答にキャッシュ抑止とnosniffを付ける。"""
-        if request.url.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        sso_issue = effective_settings.auth_mode == "sso" and request.url.path == "/api/auth/sso/issue"
+        if request.url.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"} and not sso_issue:
             origins = request.app.state.resources.settings.allowed_origins
             if request.headers.get("origin") not in origins:
                 return JSONResponse({"detail": "許可されていないアクセス元です。"}, status_code=403)

@@ -37,6 +37,19 @@ class AuthInfo(UserInfo):
     expires_at: datetime
 
 
+class SsoIssueInput(BaseModel):
+    """outer.pj が検証した利用者に対するセッション発行要求。"""
+
+    #: Entra 内で不変のユーザー識別子。
+    external_id: str
+    #: 表示と移植用のメール形式ログイン名。
+    login: str = Field(min_length=3, max_length=254)
+    #: 検証済みトークンのテナント ID。
+    tenant_id: str
+    #: 発行するセッションの寿命（秒）。
+    lifetime_seconds: int = Field(ge=60, le=3600)
+
+
 class AuthEvent(BaseModel):
     """履歴として記録する認証イベント1件。"""
 

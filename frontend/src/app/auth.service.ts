@@ -23,13 +23,17 @@ export interface HistoryPage {
 // ガードの認証確認では、遷移先の決定をガードに任せる。
 const skipAuthRedirect = new HttpContextToken(() => false);
 
-export function errorMessage(error: unknown): string {
+/** APIの失敗を画面向けの文言へ読み替える。422の文言は画面ごとに入力項目が違うため差し替えられる。 */
+export function errorMessage(
+  error: unknown,
+  invalidInput = '入力内容を確認してください。ログイン名は1〜64文字、パスワードは8〜128文字です。'
+): string {
   if (error instanceof HttpErrorResponse) {
     if (typeof error.error?.detail === 'string') {
       return error.error.detail;
     }
     if (error.status === 422) {
-      return '入力内容を確認してください。ログイン名は1〜64文字、パスワードは8〜128文字です。';
+      return invalidInput;
     }
     if (error.status === 0 || error.status >= 500) {
       return 'サーバーに接続できません。少し待って再度お試しください。';

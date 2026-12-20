@@ -5,6 +5,7 @@
       <nav aria-label="メインメニュー">
         @if (auth.user()) {
           <a routerLink="/home" routerLinkActive="active">ホーム</a>
+          <a routerLink="/areas" routerLinkActive="active">領域</a>
           <a routerLink="/history" routerLinkActive="active">履歴</a>
         } @else {
           <a routerLink="/login" routerLinkActive="active">ログイン</a>

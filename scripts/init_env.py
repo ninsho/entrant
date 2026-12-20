@@ -14,5 +14,7 @@ except FileExistsError:
 else:
     template = (root / ".env.example").read_text()
     with os.fdopen(descriptor, "w") as file:
-        file.write(template.replace("JWT_SECRET=\n", f"JWT_SECRET={secrets.token_hex(32)}\n", 1))
+        configured = template.replace("JWT_SECRET=\n", f"JWT_SECRET={secrets.token_hex(32)}\n", 1)
+        configured = configured.replace("SSO_ISSUER_SECRET=\n", f"SSO_ISSUER_SECRET={secrets.token_hex(32)}\n", 1)
+        file.write(configured)
     print(".env を作成しました。")

@@ -6,6 +6,9 @@ const createdLogins: string[] = [];
 const password = 'test-password-123';
 
 test.afterAll(() => {
+  if (createdLogins.length === 0) {
+    return;
+  }
   // この実行で作成したユーザーと履歴だけを削除する。
   execFileSync('docker', ['compose', 'exec', '-T', 'inner-pj', 'python', '-c', [
     'import json, sys',
@@ -22,7 +25,7 @@ test.afterAll(() => {
   ].join('\n'), JSON.stringify(createdLogins)], {cwd: resolve(__dirname, '../..')});
 });
 
-test('登録・ログイン・再読み込み・履歴・ログアウトとJWT再利用の拒否', async ({page, context, playwright}) => {
+test('登録・ログイン・再読み込み・履歴・ログアウトとJWT再利用の拒否', {tag: '@password'}, async ({page, context, playwright}) => {
   const login = `e2e-${Date.now()}`;
   createdLogins.push(login);
   await page.goto('/home');
@@ -72,7 +75,7 @@ test('登録・ログイン・再読み込み・履歴・ログアウトとJWT�
   await expect(page.getByRole('cell', {name: 'ログアウト', exact: true})).toBeVisible();
 });
 
-test('登録の重複・モバイル表示・認証切れ時の画面遷移', async ({page, context}) => {
+test('登録の重複・モバイル表示・認証切れ時の画面遷移', {tag: '@password'}, async ({page, context}) => {
   const login = `e2e-mobile-${Date.now()}`;
   createdLogins.push(login);
   const registration = await context.request.post('/api/auth/register', {
@@ -99,13 +102,21 @@ test('登録の重複・モバイル表示・認証切れ時の画面遷移', as
   await expect(page).toHaveURL(/\/login$/);
 });
 
-test('SSOモードでは準備中を表示し、パスワードフォームを出さない', async ({page}) => {
+test('SSOモードではMicrosoftログインだけを出し、パスワードフォームを出さない', async ({page}) => {
   await page.route('**/api/auth/config', route => route.fulfill({json: {mode: 'sso'}}));
+  // 画面の出し分けだけを確かめる。Entraの設定には依存させず、外へも出ていかせない。
+  await page.route('**/api/auth/sso/config', route => route.fulfill({json: {
+    tenant_id: '00000000-0000-0000-0000-000000000001',
+    client_id: '00000000-0000-0000-0000-000000000002',
+    api_scope: 'api://00000000-0000-0000-0000-000000000003/access_as_user',
+    redirect_uri: 'http://localhost:4200/'
+  }}));
+  await page.route('**login.microsoftonline.com/**', route => route.abort());
   await page.goto('/login');
-  await expect(page.getByRole('status')).toHaveText('SSO認証は準備中です。');
+  await expect(page.getByRole('button', {name: 'Microsoft でログイン'})).toBeVisible();
   await expect(page.getByLabel('パスワード')).toHaveCount(0);
   await expect(page.getByRole('link', {name: '登録', exact: true})).toHaveCount(0);
   await page.goto('/register');
-  await expect(page.getByRole('status')).toHaveText('SSO認証は準備中です。');
+  await expect(page.getByRole('button', {name: 'Microsoft でログイン'})).toBeVisible();
   await expect(page.getByRole('button', {name: '登録する'})).toHaveCount(0);
 });

@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     default_tenant: str = "default"
     #: 有効にする認証方式。パスワード認証かSSOかを切り替える。
     auth_mode: Literal["password", "sso"] = "password"
+    #: outer.pj からの SSO セッション発行要求を認証する共有シークレット。
+    sso_issuer_secret: SecretStr | None = None
     #: JWTの発行者（iss）。
     jwt_issuer: str = "inner.pj"
     #: JWTの想定利用者（aud）。

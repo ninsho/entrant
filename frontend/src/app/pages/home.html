@@ -6,6 +6,21 @@
       <dt>ユーザーID</dt><dd>{{ user.id }}</dd>
       <dt>認証の有効期限</dt><dd>{{ user.expires_at | date:'yyyy/MM/dd HH:mm:ss' }}</dd>
     </dl>
+    @if (authMode.mode() === 'sso') {
+      <h2>Microsoft Graph の基本情報</h2>
+      @if (sso.profile(); as profile) {
+        <dl>
+          <dt>表示名</dt><dd>{{ profile.displayName || '未設定' }}</dd>
+          <dt>メール</dt><dd>{{ profile.mail || profile.userPrincipalName }}</dd>
+        </dl>
+      } @else {
+        <p class="muted">基本情報を取得中、または取得できませんでした。</p>
+      }
+      @if (sso.graphError()) {
+        <p class="message" role="alert">{{ sso.graphError() }}</p>
+      }
+      <button type="button" (click)="sso.loadProfile(true)">基本情報を取得し直す</button>
+    }
     <div class="actions">
       <button class="primary" type="button" (click)="verify()" [disabled]="busy()">認証状態を確認</button>
       <a class="button" routerLink="/history">ログイン履歴を見る</a>

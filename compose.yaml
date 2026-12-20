@@ -2,11 +2,21 @@ name: entrant
 
 services:
   outer-pj:
+    # .env を丸ごと渡さない。渡すとinner.pjの署名鍵（JWT_SECRET）までouter.pjへ届き、
+    # outer.pjが任意の利用者のトークンを偽造できてしまうため、読む変数だけを名指しする。
     build: ./backend
-    env_file: .env
     environment:
       INNER_PJ_URL: http://inner-pj:8000
       DATABASE_URL: postgresql://outer:outer@postgres:5432/outer
+      AUTH_MODE: ${AUTH_MODE:-password}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      SSO_ISSUER_SECRET: ${SSO_ISSUER_SECRET}
+      SSO_SESSION_LIFETIME_SECONDS: ${SSO_SESSION_LIFETIME_SECONDS:-900}
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID}
+      ENTRA_API_CLIENT_ID: ${ENTRA_API_CLIENT_ID}
+      ENTRA_SPA_CLIENT_ID: ${ENTRA_SPA_CLIENT_ID}
+      ENTRA_SCOPE: ${ENTRA_SCOPE:-access_as_user}
+      ENTRA_REDIRECT_URI: ${ENTRA_REDIRECT_URI:-http://localhost:4200/}
     ports:
       - "127.0.0.1:7010:8000"
     depends_on:

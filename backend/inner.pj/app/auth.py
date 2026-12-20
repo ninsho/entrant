@@ -1,18 +1,20 @@
 from datetime import UTC, datetime
+import hmac
 from typing import Annotated
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pymongo.errors import DuplicateKeyError
 
 from .config import COOKIE_NAME, COOKIE_PATH
 from .database import Resources
-from .models import AuthEvent, AuthInfo, Credentials, HistoryPage, UserInfo
+from .models import AuthEvent, AuthInfo, Credentials, HistoryPage, SsoIssueInput, UserInfo
 from .security import Identity, dummy_hash, issue_token, passwords, require_identity, resources, verify_password
 
 
 router = APIRouter(prefix="/api/auth", tags=["認証"])
 password_router = APIRouter(prefix="/api/auth", tags=["認証"])
+sso_router = APIRouter(prefix="/api/auth", tags=["認証"])
 Store = Annotated[Resources, Depends(resources)]
 CurrentUser = Annotated[Identity, Depends(require_identity)]
 
@@ -45,6 +47,7 @@ def register(body: Credentials, store: Store):
     user = {
         "_id": str(uuid4()), "login": body.login,
         "tenant_id": store.settings.default_tenant,
+        "auth_source": "password",
         "password_hash": passwords.hash(body.password.get_secret_value()),
         "created_at": datetime.now(UTC),
     }
@@ -60,7 +63,8 @@ def login(body: Credentials, response: Response, store: Store):
     """パスワードを照合し、成功ならトークンをCookieへ設定する。失敗は理由を伏せて401。"""
     user = store.db.users.find_one({"login": body.login})
     valid = verify_password(
-        user["password_hash"] if user else dummy_hash, body.password.get_secret_value(),
+        user.get("password_hash", dummy_hash) if user else dummy_hash,
+        body.password.get_secret_value(),
     )
     if not user or not valid:
         record_event(store, user["_id"] if user else None, "login_failure")
@@ -76,6 +80,67 @@ def login(body: Credentials, response: Response, store: Store):
     response.set_cookie(
         COOKIE_NAME, token, httponly=True, secure=store.settings.cookie_secure,
         samesite="lax", path=COOKIE_PATH, max_age=store.settings.token_lifetime_seconds,
+    )
+    return auth_info(user, claims)
+
+
+def require_issuer_secret(
+    store: Store, x_sso_issuer_secret: Annotated[str | None, Header()] = None,
+):
+    """outer.pj 専用の共有シークレットを確かめる。
+
+    依存として先に働かせることで、本文の検証より前に拒否する。
+    後に回すと、シークレットを知らない相手へ本文の項目名を422で教えてしまう。
+    """
+    configured = store.settings.sso_issuer_secret
+    if configured is None or not x_sso_issuer_secret or not hmac.compare_digest(
+        x_sso_issuer_secret, configured.get_secret_value(),
+    ):
+        raise HTTPException(403, "許可されていないアクセスです。")
+
+
+@sso_router.post(
+    "/sso/issue", response_model=AuthInfo, include_in_schema=False,
+    dependencies=[Depends(require_issuer_secret)],
+)
+def issue_sso_session(body: SsoIssueInput, response: Response, store: Store):
+    """outer.pj が検証した本人について、短命セッションを発行する。"""
+    try:
+        UUID(body.external_id)
+        UUID(body.tenant_id)
+    except ValueError as exc:
+        raise HTTPException(422, "利用者の識別子が無効です。") from exc
+    if "@" not in body.login or any(char.isspace() for char in body.login):
+        raise HTTPException(422, "ログイン名はメール形式で指定してください。")
+
+    user = store.db.users.find_one({"tenant_id": body.tenant_id, "external_id": body.external_id})
+    if user is None:
+        user = {
+            "_id": str(uuid4()), "login": body.login, "tenant_id": body.tenant_id,
+            "external_id": body.external_id, "auth_source": "sso", "created_at": datetime.now(UTC),
+        }
+        try:
+            store.db.users.insert_one(user)
+        except DuplicateKeyError as exc:
+            # 同じ external_id の並行作成だけを再取得し、login の衝突は停止する。
+            user = store.db.users.find_one({"tenant_id": body.tenant_id, "external_id": body.external_id})
+            if user is None:
+                raise HTTPException(409, "このログイン名は既に使用されています。") from exc
+    if user.get("auth_source") != "sso":
+        raise HTTPException(409, "このログイン名は既に使用されています。")
+    if user["login"] != body.login:
+        try:
+            store.db.users.update_one({"_id": user["_id"]}, {"$set": {"login": body.login}})
+        except DuplicateKeyError as exc:
+            raise HTTPException(409, "このログイン名は既に使用されています。") from exc
+        user["login"] = body.login
+    store.redis.ping()
+    lifetime = min(body.lifetime_seconds, store.settings.token_lifetime_seconds)
+    token, claims = issue_token(user["_id"], user["tenant_id"], store.settings, lifetime)
+    record_event(store, user["_id"], "login_success")
+    response.set_cookie(
+        COOKIE_NAME, token, httponly=True, secure=store.settings.cookie_secure,
+        samesite="lax", path=COOKIE_PATH, max_age=lifetime,
     )
     return auth_info(user, claims)
 

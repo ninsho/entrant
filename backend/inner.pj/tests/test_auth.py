@@ -102,6 +102,7 @@ class AuthenticationTests(unittest.TestCase):
             self.assertEqual(client.post("/api/auth/register", json=self.credentials).status_code, 404)
             self.assertEqual(client.post("/api/auth/login", json=self.credentials).status_code, 404)
 
+
     def test_duplicate_and_trimmed_case_sensitive_login(self):
         """ログイン名は前後の空白を除いて重複判定し、大文字小文字は別名として扱う。"""
         self.credentials["login"] = "  " + self.credentials["login"] + "  "
@@ -354,6 +355,84 @@ class AreaTests(unittest.TestCase):
         self.assertEqual(created.json()["tenant_id"], "tenant-a")
         self.assertEqual(created.json()["user_id"], alice["_id"])
         self.assertEqual(self.client.get("/api/areas?limit=101").status_code, 422)
+
+
+class SsoSessionTests(unittest.TestCase):
+    """outer.pj 専用発行口の認証と利用者の対応付けを実 DB で確かめる。"""
+
+    @classmethod
+    def setUpClass(cls):
+        """SSO 専用の一時 DB と共有シークレットを用意する。"""
+        suffix = uuid4().hex
+        cls.settings = Settings(
+            jwt_secret="test-secret-" + "a" * 64,
+            auth_mode="sso", sso_issuer_secret="test-issuer-" + "b" * 64,
+            mongo_database=f"inner_test_sso_{suffix}",
+            revocation_key=f"test:{suffix}:revoked_tokens",
+            allowed_origins=["http://testserver"],
+        )
+        cls.application = create_app(cls.settings)
+        cls.client = TestClient(cls.application)
+        cls.client.__enter__()
+        cls.store = cls.application.state.resources
+
+    @classmethod
+    def tearDownClass(cls):
+        """一時 DB と失効キーを消して接続を閉じる。"""
+        try:
+            cls.store.mongo.drop_database(cls.settings.mongo_database)
+            cls.store.redis.delete(cls.settings.revocation_key)
+        finally:
+            cls.client.__exit__(None, None, None)
+
+    def setUp(self):
+        """発行のたびに固有の Entra 利用者を使う。"""
+        self.client.cookies.clear()
+        self.body = {
+            "external_id": str(uuid4()), "tenant_id": str(uuid4()),
+            "login": f"user-{uuid4().hex}@example.com", "lifetime_seconds": 900,
+        }
+        self.headers = {"x-sso-issuer-secret": self.settings.sso_issuer_secret.get_secret_value()}
+
+    def test_secret_is_required_and_password_routes_are_absent(self):
+        """発行口はシークレットが無いと拒否し、パスワード API は現れない。"""
+        self.assertEqual(self.client.post("/api/auth/sso/issue", json=self.body).status_code, 403)
+        # 本文が不正でも、項目名を422で教える前に拒否する。
+        self.assertEqual(self.client.post("/api/auth/sso/issue", json={}).status_code, 403)
+        self.assertEqual(self.client.post("/api/auth/sso/issue", json=self.body,
+                                          headers={"x-sso-issuer-secret": "wrong"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/auth/login", json={},
+                                          headers={"origin": "http://testserver"}).status_code, 404)
+        self.assertEqual(self.client.post("/api/auth/register", json={},
+                                          headers={"origin": "http://testserver"}).status_code, 404)
+        self.assertEqual(self.store.db.users.count_documents({"external_id": self.body["external_id"]}), 0)
+
+    def test_issues_short_session_and_reuses_external_identity(self):
+        """短命 Cookie を発行し、同じ Entra ID は同じ inner.pj 利用者へ対応付ける。"""
+        first = self.client.post("/api/auth/sso/issue", json=self.body, headers=self.headers)
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertIn("httponly", first.headers["set-cookie"].lower())
+        self.assertIn("max-age=900", first.headers["set-cookie"].lower())
+        user = first.json()
+        self.assertEqual(self.client.get("/api/auth/me").json()["id"], user["id"])
+        stored = self.store.db.users.find_one({"_id": user["id"]})
+        self.assertEqual(stored["auth_source"], "sso")
+        self.assertNotIn("password_hash", stored)
+        changed = {**self.body, "login": f"renamed-{uuid4().hex}@example.com"}
+        again = self.client.post("/api/auth/sso/issue", json=changed, headers=self.headers)
+        self.assertEqual(again.status_code, 200, again.text)
+        self.assertEqual(again.json()["id"], user["id"])
+        self.assertEqual(again.json()["login"], changed["login"])
+        self.assertEqual(self.store.db.users.count_documents({"external_id": self.body["external_id"]}), 1)
+
+    def test_duplicate_login_does_not_link_to_another_identity(self):
+        """異なる Entra ID が同じログイン名を示しても既存利用者を奪えない。"""
+        first = self.client.post("/api/auth/sso/issue", json=self.body, headers=self.headers)
+        self.assertEqual(first.status_code, 200, first.text)
+        another = {**self.body, "external_id": str(uuid4())}
+        response = self.client.post("/api/auth/sso/issue", json=another, headers=self.headers)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.store.db.users.count_documents({"login": self.body["login"]}), 1)
 
 
 if __name__ == "__main__":

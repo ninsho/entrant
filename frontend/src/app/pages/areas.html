@@ -1,0 +1,76 @@
+<section class="panel">
+  <h1>領域</h1>
+  <p class="muted">同じテナントの領域を新しい順に表示します。他の人が作った領域も見えます。</p>
+
+  <form #form="ngForm" (ngSubmit)="create()" [attr.aria-busy]="creating()">
+    <label for="area-name">領域の名前</label>
+    <input id="area-name" name="name" [(ngModel)]="name" required maxlength="200"
+      autocomplete="off" [readOnly]="creating()" aria-describedby="area-name-help">
+    <small id="area-name-help" class="muted">1〜200文字</small>
+    <button class="primary" type="submit" [disabled]="form.invalid || !name.trim() || creating()">
+      {{ creating() ? '作成中…' : '領域を作成' }}
+    </button>
+  </form>
+
+  @if (formError()) {
+    <p class="message" role="alert">{{ formError() }}</p>
+  }
+
+  @if (items().length) {
+    <ul class="areas">
+      @for (area of items(); track area.id) {
+        <li>
+          <div class="area-head">
+            <strong>{{ area.name }}</strong>
+            <span class="muted">{{ area.user_login }} · {{ area.created_at | date:'yyyy/MM/dd HH:mm' }}</span>
+          </div>
+
+          @if (area.pins.length) {
+            <ul class="pins">
+              @for (pin of area.pins; track pin.id) {
+                <li>
+                  {{ pin.text }}
+                  <span class="muted">· {{ pin.created_at | date:'yyyy/MM/dd HH:mm' }}</span>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="muted no-pins">pinはまだありません。</p>
+          }
+
+          @if (pinTarget() === area.id) {
+            <form class="pin-form" (ngSubmit)="addPin(area.id)" [attr.aria-busy]="pinning() === area.id">
+              <label [attr.for]="'pin-' + area.id">pinの本文</label>
+              <input [id]="'pin-' + area.id" name="pinText" [(ngModel)]="pinText" required maxlength="200"
+                autocomplete="off" [readOnly]="pinning() === area.id">
+              <div class="actions">
+                <button class="primary" type="submit" [disabled]="!pinText.trim() || pinning() === area.id">
+                  {{ pinning() === area.id ? '送信中…' : 'pinを刺す' }}
+                </button>
+                <button type="button" (click)="togglePinForm(area.id)" [disabled]="pinning() === area.id">やめる</button>
+              </div>
+            </form>
+          } @else {
+            <button type="button" (click)="togglePinForm(area.id)" [disabled]="!!pinning()">pinを追加</button>
+          }
+        </li>
+      }
+    </ul>
+  } @else if (!busy() && !error()) {
+    <p>領域はまだありません。</p>
+  }
+
+  @if (busy()) {
+    <p role="status">読み込み中…</p>
+  }
+  @if (error()) {
+    <p class="message" role="alert">{{ error() }}</p>
+  }
+
+  <div class="actions">
+    @if (hasMore() || error()) {
+      <button type="button" (click)="load()" [disabled]="busy()">{{ error() ? '再試行' : '続きを表示' }}</button>
+    }
+    <a routerLink="/home">ホームへ戻る</a>
+  </div>
+</section>
