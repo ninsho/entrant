@@ -12,6 +12,7 @@ from .security import Identity, dummy_hash, issue_token, passwords, require_iden
 
 
 router = APIRouter(prefix="/api/auth", tags=["認証"])
+password_router = APIRouter(prefix="/api/auth", tags=["認証"])
 Store = Annotated[Resources, Depends(resources)]
 CurrentUser = Annotated[Identity, Depends(require_identity)]
 
@@ -30,7 +31,12 @@ def auth_info(user: dict, claims: dict) -> AuthInfo:
     )
 
 
-@router.post("/register", status_code=201, response_model=UserInfo)
+@router.get("/config")
+def auth_config(store: Store):
+    return {"mode": store.settings.auth_mode}
+
+
+@password_router.post("/register", status_code=201, response_model=UserInfo)
 def register(body: Credentials, store: Store):
     user = {
         "_id": str(uuid4()), "login": body.login,
@@ -44,7 +50,7 @@ def register(body: Credentials, store: Store):
     return UserInfo(id=user["_id"], login=user["login"])
 
 
-@router.post("/login", response_model=AuthInfo)
+@password_router.post("/login", response_model=AuthInfo)
 def login(body: Credentials, response: Response, store: Store):
     user = store.db.users.find_one({"login": body.login})
     valid = verify_password(

@@ -21,6 +21,7 @@ class AuthenticationTests(unittest.TestCase):
         suffix = uuid4().hex
         cls.settings = Settings(
             jwt_secret="test-secret-" + "a" * 64,
+            auth_mode="password",
             mongo_database=f"inner_test_{suffix}", revocation_key=f"test:{suffix}:revoked_tokens",
             allowed_origins=["http://testserver"],
         )
@@ -60,6 +61,7 @@ class AuthenticationTests(unittest.TestCase):
                           audience=self.settings.jwt_audience, issuer=self.settings.jwt_issuer)
 
     def test_registration_login_restore_and_cookie(self):
+        self.assertEqual(self.client.get("/api/auth/config").json(), {"mode": "password"})
         self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
         user = self.register()
         self.assertNotIn(COOKIE_NAME, self.client.cookies)
@@ -79,6 +81,13 @@ class AuthenticationTests(unittest.TestCase):
         self.assertTrue(passwords.verify(stored["password_hash"], self.credentials["password"]))
         self.assertNotIn("password", stored)
         self.assertNotIn("password_hash", response.json())
+
+    def test_sso_mode_disables_password_routes(self):
+        sso_app = create_app(self.settings.model_copy(update={"auth_mode": "sso"}))
+        with TestClient(sso_app, headers={"Origin": "http://testserver"}) as client:
+            self.assertEqual(client.get("/api/auth/config").json(), {"mode": "sso"})
+            self.assertEqual(client.post("/api/auth/register", json=self.credentials).status_code, 404)
+            self.assertEqual(client.post("/api/auth/login", json=self.credentials).status_code, 404)
 
     def test_duplicate_and_trimmed_case_sensitive_login(self):
         self.credentials["login"] = "  " + self.credentials["login"] + "  "

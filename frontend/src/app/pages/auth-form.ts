@@ -2,6 +2,7 @@ import {Component, inject, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {AuthService, errorMessage} from '../auth.service';
+import {AuthModeService} from '../auth-mode';
 
 @Component({
   selector: 'app-auth-form',
@@ -13,6 +14,7 @@ export class AuthForm {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   readonly registering = this.route.snapshot.data['mode'] === 'register';
+  readonly authMode = inject(AuthModeService);
   readonly registered = this.route.snapshot.queryParamMap.has('registered');
   readonly busy = signal(false);
   readonly error = signal('');
@@ -20,7 +22,7 @@ export class AuthForm {
   password = '';
 
   async submit(): Promise<void> {
-    if (this.busy()) {
+    if (this.authMode.mode() !== 'password' || this.busy()) {
       return;
     }
     this.busy.set(true);

@@ -98,3 +98,14 @@ test('登録の重複・モバイル表示・認証切れ時の画面遷移', as
   await page.getByRole('button', {name: '認証状態を確認'}).click();
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test('SSOモードでは準備中を表示し、パスワードフォームを出さない', async ({page}) => {
+  await page.route('**/api/auth/config', route => route.fulfill({json: {mode: 'sso'}}));
+  await page.goto('/login');
+  await expect(page.getByRole('status')).toHaveText('SSO認証は準備中です。');
+  await expect(page.getByLabel('パスワード')).toHaveCount(0);
+  await expect(page.getByRole('link', {name: '登録', exact: true})).toHaveCount(0);
+  await page.goto('/register');
+  await expect(page.getByRole('status')).toHaveText('SSO認証は準備中です。');
+  await expect(page.getByRole('button', {name: '登録する'})).toHaveCount(0);
+});

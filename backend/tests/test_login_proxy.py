@@ -1,0 +1,55 @@
+import unittest
+
+from fastapi.testclient import TestClient
+import httpx
+
+from app.main import create_app
+
+
+class LoginProxyTests(unittest.TestCase):
+    def test_only_login_is_forwarded_with_body_origin_and_cookie_response(self):
+        forwarded = []
+
+        def inner(request: httpx.Request) -> httpx.Response:
+            forwarded.append(request)
+            return httpx.Response(
+                200,
+                json={"id": "user-1"},
+                headers={
+                    "set-cookie": "inner_session=token; HttpOnly; Path=/api; SameSite=lax",
+                    "cache-control": "no-store",
+                    "x-content-type-options": "nosniff",
+                },
+            )
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(inner), base_url="http://inner-pj:8000")
+        with TestClient(create_app(client)) as outer:
+            response = outer.post(
+                "/api/auth/login", json={"login": "alice", "password": "secret"},
+                headers={"Origin": "http://localhost:4200"},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"id": "user-1"})
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertIn("inner_session=token", response.headers["set-cookie"])
+            self.assertEqual(outer.post("/api/auth/register").status_code, 404)
+            self.assertEqual(outer.get("/api/auth/me").status_code, 404)
+
+        self.assertEqual(len(forwarded), 1)
+        self.assertEqual(str(forwarded[0].url), "http://inner-pj:8000/api/auth/login")
+        self.assertEqual(forwarded[0].headers["origin"], "http://localhost:4200")
+        self.assertEqual(forwarded[0].content, b'{"login":"alice","password":"secret"}')
+
+    def test_inner_unavailable_returns_service_unavailable(self):
+        def inner(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("offline", request=request)
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(inner), base_url="http://inner-pj:8000")
+        with TestClient(create_app(client)) as outer:
+            response = outer.post("/api/auth/login", json={"login": "alice", "password": "secret"})
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json(), {"detail": "認証サービスに接続できません。"})
+
+
+if __name__ == "__main__":
+    unittest.main()

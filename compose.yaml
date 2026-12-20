@@ -1,6 +1,18 @@
 name: entrant
 
 services:
+  outer-pj:
+    build: ./backend
+    environment:
+      INNER_PJ_URL: http://inner-pj:8000
+    ports:
+      - "127.0.0.1:7010:8000"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   inner-pj:
     build: ./backend/inner.pj
     env_file: .env

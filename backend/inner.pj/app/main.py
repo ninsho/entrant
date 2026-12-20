@@ -6,15 +6,17 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 from redis.exceptions import RedisError
 
-from .auth import router
+from .auth import password_router, router
 from .config import Settings
 from .database import connect
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    effective_settings = settings or Settings()
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        store = connect(settings or Settings())
+        store = connect(effective_settings)
         application.state.resources = store
         try:
             yield
@@ -24,6 +26,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(title="inner.pj", lifespan=lifespan)
     application.include_router(router)
+    if effective_settings.auth_mode == "password":
+        application.include_router(password_router)
 
     @application.middleware("http")
     async def protect_requests(request: Request, call_next):

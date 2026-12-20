@@ -1,24 +1,29 @@
 <section class="panel narrow">
-  <h1>{{ registering ? 'ユーザー登録' : 'ログイン' }}</h1>
-  <p class="muted">{{ registering ? 'ログイン名とパスワードを登録してください。' : '登録したアカウントでログインしてください。' }}</p>
-  @if (registered && !registering) {
-    <p class="message" role="status">登録しました。ログインしてください。</p>
-  }
-  <form #form="ngForm" (ngSubmit)="submit()" [attr.aria-busy]="busy()">
-    <label for="login">ログイン名</label>
-    <input id="login" name="login" [(ngModel)]="login" required maxlength="64" autocomplete="username" [readOnly]="busy()">
-    <label for="password">パスワード</label>
-    <input id="password" name="password" type="password" [(ngModel)]="password" required minlength="8" maxlength="128"
-      [attr.autocomplete]="registering ? 'new-password' : 'current-password'" [readOnly]="busy()" aria-describedby="password-help">
-    <small id="password-help" class="muted">8〜128文字</small>
-    @if (error()) {
-      <p class="message" role="alert">{{ error() }}</p>
+  @if (authMode.mode() === 'sso') {
+    <h1>SSO認証</h1>
+    <p class="message" role="status">SSO認証は準備中です。</p>
+  } @else {
+    <h1>{{ registering ? 'ユーザー登録' : 'ログイン' }}</h1>
+    <p class="muted">{{ registering ? 'ログイン名とパスワードを登録してください。' : '登録したアカウントでログインしてください。' }}</p>
+    @if (registered && !registering) {
+      <p class="message" role="status">登録しました。ログインしてください。</p>
     }
-    <button class="primary" type="submit" [disabled]="form.invalid || !login.trim() || busy()">
-      {{ busy() ? '処理中…' : registering ? '登録する' : 'ログインする' }}
-    </button>
-  </form>
-  <p class="form-link">
-    <a [routerLink]="registering ? '/login' : '/register'">{{ registering ? 'ログイン画面へ' : 'アカウントを登録する' }}</a>
-  </p>
+    <form #form="ngForm" (ngSubmit)="submit()" [attr.aria-busy]="busy()">
+      <label for="login">ログイン名</label>
+      <input id="login" name="login" [(ngModel)]="login" required maxlength="64" autocomplete="username" [readOnly]="busy()">
+      <label for="password">パスワード</label>
+      <input id="password" name="password" type="password" [(ngModel)]="password" required minlength="8" maxlength="128"
+        [attr.autocomplete]="registering ? 'new-password' : 'current-password'" [readOnly]="busy()" aria-describedby="password-help">
+      <small id="password-help" class="muted">8〜128文字</small>
+      @if (error()) {
+        <p class="message" role="alert">{{ error() }}</p>
+      }
+      <button class="primary" type="submit" [disabled]="form.invalid || !login.trim() || busy()">
+        {{ busy() ? '処理中…' : registering ? '登録する' : 'ログインする' }}
+      </button>
+    </form>
+    <p class="form-link">
+      <a [routerLink]="registering ? '/login' : '/register'">{{ registering ? 'ログイン画面へ' : 'アカウントを登録する' }}</a>
+    </p>
+  }
 </section>
