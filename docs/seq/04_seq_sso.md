@@ -2,10 +2,10 @@
 
 `AUTH_MODE=sso` のときの流れ。画面（Angular＋MSAL）が Microsoft Entra ID でサインインし、受け取ったアクセストークンを `outer.pj` が検証して、`inner.pj` に短命セッションを発行させる。パスワード方式のログインは[01_seq_inner.pj.md](01_seq_inner.pj.md)、ログイン中継と pin は[02_seq_outer.pj.md](02_seq_outer.pj.md)、領域は[03_seq_areas.md](03_seq_areas.md)のとおり。
 
-- 画面は4200番、`outer.pj` は7010番、`inner.pj` は8010番。開発サーバーは `/api/auth/sso` と `/api/auth/sso/config` を7010番へ、`/api/auth/config` を含むその他の `/api/**` を8010番へ転送する。
+- 画面は4200番、APIの公開先は7000番のガードだけ。ガードは `/api/auth/sso` と `/api/auth/sso/config` を `outer.pj` へ、`/api/auth/config` を含むその他を `inner.pj` へ転送する。ガードは素通しのため図では省略する。
 - **Entra のアクセストークンを使うのは画面から `outer.pj` までの1区間だけ。** `inner.pj` には渡さない。セッションが出たあとのAPIは、パスワード方式と同じ `inner_session` Cookie で進む。
 - JWTを発行するのは `inner.pj` だけ。`outer.pj` は Entra のトークンを検証するが、`inner_session` の中身は読まない。
-- `inner.pj` の発行口 `POST /api/auth/sso/issue` は、共有シークレット `SSO_ISSUER_SECRET` を知る相手（＝`outer.pj`）だけが呼べる。OpenAPIにも出さない。
+- `inner.pj` の発行口 `POST /api/auth/sso/issue` は、共有シークレット `SSO_ISSUER_SECRET` を知る相手（＝`outer.pj`）だけが呼べる。OpenAPIにも出さない。**ガードが転送しないため、外からは到達できない。**
 - SSOで発行するセッションは短命にする（既定900秒）。Entra 側の失効をこちらから知る手段がないため、セッションの寿命を短くして取り直させる。
 - `AUTH_MODE` が `sso` でない間、`outer.pj` の `/api/auth/sso` と `/api/auth/sso/config` は404を返す。経路だけ生きていて中身が無効、という状態を作らない。
 

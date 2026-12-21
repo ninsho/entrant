@@ -14,10 +14,14 @@
 | 役割 | 開発時のポート | コンテナ内 |
 | --- | --- | --- |
 | 画面（Angular） | 4200 | — |
-| `outer.pj` | 7010 | `outer-pj:8000` |
-| `inner.pj` | 8010 | `inner-pj:8000` |
+| ガード（nginx） | 7000 | `guard-pj:8080` |
+| `outer.pj` | 非公開 | `outer-pj:8000` |
+| `inner.pj` | 非公開 | `inner-pj:8000` |
 
-ブラウザは常に4200番へ要求し、開発サーバー（`frontend/proxy.config.json`）が次のとおり振り分ける。画面から見ればすべて同一オリジンになる。
+**APIの公開先はガードだけ。** `outer.pj` と `inner.pj` はホストにポートを持たず、ガードを通らずには届かない。
+ブラウザは常に4200番へ要求し、開発サーバー（`frontend/proxy.config.json`）が `/api/**` をそのまま7000番のガードへ渡す。画面から見ればすべて同一オリジンになる。
+
+ガードは許可したパスだけを転送する（`guard/nginx.conf`）。
 
 | パス | 転送先 |
 | --- | --- |
@@ -25,9 +29,12 @@
 | `/api/auth/login` | `outer.pj`（そこから `inner.pj` へ中継） |
 | `/api/version` | `outer.pj` |
 | `/api/areas/{area_id}/pins`、`/api/pins/{pin_id}`、`/api/areas-with-pins` | `outer.pj` |
-| 上記以外の `/api/**` | `inner.pj` |
+| `/api/auth/config`、`/api/auth/register`、`/api/auth/me`、`/api/auth/logout`、`/api/auth/history` | `inner.pj` |
+| `/api/areas`、`/api/areas/{area_id}` | `inner.pj` |
+| 上記以外 | ガードが `404 {"detail":"この入口では扱わないパスです。"}` |
 
 `/api/areas` と `/api/areas/{area_id}` は `inner.pj`、`/api/areas/{area_id}/pins` は `outer.pj` と、同じ接頭辞でも担当が分かれる。
+**口を増やしたときは `guard/nginx.conf` にも足す。** 足さなければ、APIが持っていてもガードが404で止める。
 
 ### 認証
 
@@ -60,6 +67,8 @@
 | `POST /api/auth/sso/issue`（inner） | **404** | あり |
 | `GET /api/auth/sso/config`、`POST /api/auth/sso`（outer） | **404** | あり |
 | 上記以外（`/api/auth/config`・`/me`・`/logout`・`/history`・領域・pin） | あり | あり |
+
+この表は各APIが口を持つかどうかを示す。`POST /api/auth/sso/issue` はガードが転送しないため、`sso` でも外からは到達できない（`outer.pj` からコンテナ名で呼ぶ経路だけが生きている）。
 
 ## エンドポイント一覧
 

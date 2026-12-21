@@ -3,6 +3,7 @@
 ログイン名・パスワードによる認証を学ぶプロジェクト。
 
 - `frontend/`：Angular 20.3.36。モノクロの画面とシンプルなSCSS。
+- `guard/`：ガード。外部へ公開する唯一の入口で、許可したパスだけをouter.pj・inner.pjへ転送するnginx。
 - `backend/`：outer.pj。自身のバージョンを返し、ログイン要求をinner.pjへ中継するFastAPI。
 - `backend/inner.pj/`：認証APIの inner.pj。Python 3.12系・FastAPI 0.143.0。
 - MongoDB 8.0.15：ユーザー・認証履歴。Redis 8.2.3：失効済みJWT。
@@ -15,18 +16,41 @@ Docker ComposeとNode.js 22.12以降の22系を使用する。
 npm run app
 ```
 
-`.env` の生成、MongoDB・Redis、inner.pj、outer.pj、フロントの依存導入、開発サーバーの起動をまとめて行う。
+`.env` の生成、MongoDB・Redis、inner.pj、outer.pj、ガード、フロントの依存導入、開発サーバーの起動をまとめて行う。
 依存の導入は `frontend/package-lock.json` を更新したときだけ走る。停止はフロントでCtrl+C、コンテナは `npm run down`。
 
-個別に起動する場合、`npm run inner-pj` でinner.pjと必要なDB、`npm run backend` でouter.pjを起動する。outer.pjはinner.pjとは独立して起動できるが、ログインの中継にはinner.pjの起動が必要。
+個別に起動する場合、`npm run inner-pj` でinner.pjと必要なDB、`npm run backend` でouter.pjを起動する。outer.pjはinner.pjとは独立して起動できるが、ログインの中継にはinner.pjの起動が必要。`npm run guard` でガードを起動する。ガードは両方が健全になるまで待つため、これだけでも一式が立ち上がる。
 
 - 画面：http://localhost:4200
-- outer.pj：http://localhost:7010/docs（バージョン取得・ログインの中継）
-- inner.pj：http://localhost:8010/docs（認証API）
+- API：http://localhost:7000 のガード経由のみ。outer.pjとinner.pjは公開ポートを持たない。
 - 初期ユーザーは作らない。画面の「登録」からアカウントを作成する。
 
-フロントは `/api/auth/login` と `/api/version` を7010番のouter.pjへ、その他の `/api` を8010番のinner.pjへ転送する。`GET /api/version` はouter.pj自身のバージョンを `{"version":"0.1.0"}` の形式で返し、inner.pjには問い合わせない。画面の共通フッターに取得したバージョンを表示する。inner.pjの公開ポートを変える場合は `.env` と `frontend/proxy.config.json` の両方を変更する。
-別のホスト名でアクセスする場合は、そのOriginを `.env` の `ALLOWED_ORIGINS` に追加してinner.pjを再作成する。既存の `.env` から7010番のouter.pjのAPI仕様画面を利用する場合も、そのOriginを追加する。
+フロントは `/api/**` をすべて7000番のガードへ転送し、ガードがパスごとにouter.pjとinner.pjへ振り分ける。`GET /api/version` はouter.pj自身のバージョンを `{"version":"0.1.0"}` の形式で返し、inner.pjには問い合わせない。画面の共通フッターに取得したバージョンを表示する。ガードの公開ポートを変える場合は `.env` の `GUARD_PORT` と `frontend/proxy.config.json` の両方を変更する。
+別のホスト名でアクセスする場合は、そのOriginを `.env` の `ALLOWED_ORIGINS` に追加してinner.pjとouter.pjを再作成する。
+
+## 入口（ガード）
+
+外部へ公開するのはガードだけで、outer.pjとinner.pjは `ports` を持たない。
+ガードは [`guard/nginx.conf`](guard/nginx.conf) に書いたパスだけを転送し、一覧に無いパスは `404 {"detail":"この入口では扱わないパスです。"}` を返す。
+これにより、inner.pjの発行口 `POST /api/auth/sso/issue` は外からは到達できない。共有シークレットは二重目の壁になる。
+
+**APIの口を増やしたら、`guard/nginx.conf` にも足す。** 足さないとガードが404で止める。
+`/api/areas/{area_id}` はinner.pj、`/api/areas/{area_id}/pins` はouter.pjと、同じ接頭辞でも担当が分かれるため、前方一致で1本にまとめない。
+ガードの設定を変えたら `docker compose restart guard-pj` で反映する。コンテナ定義は変わらないので `npm run guard` では読み直さない。
+転送先の名前解決は5秒だけ保持する。`npm run backend` などでコンテナを作り直した直後は、その数秒間だけ502になりうる。
+
+コンテナのネットワークも面ごとに分けてある。ガードはouter.pjとinner.pjにしか届かず、MongoDB・Redis・PostgreSQLへは届かない。
+outer.pjはMongoDBとRedisの面に加えていない。「outerはinner.pj越しにしか触らない」という決まりを、設定ではなく経路で担保する。
+
+API仕様画面（`/docs`）やガードを通さない切り分けが必要なときは、開発用の上書きでポートを開ける。
+
+```bash
+npm run expose   # outer.pjを7010番、inner.pjを8010番で直接公開する
+```
+
+- outer.pj：http://localhost:7010/docs、inner.pj：http://localhost:8010/docs
+- 開けている間に更新系を試す場合は、その Origin（`http://localhost:7010` など）が `.env` の `ALLOWED_ORIGINS` に要る。既定の `.env` には入れてある。
+- 閉じるときは `npm run backend` と `npm run inner-pj` で作り直す。上書きを使わずに作り直せばポートは消える。
 
 ## 認証
 
@@ -80,7 +104,7 @@ inner.pjの署名鍵 `JWT_SECRET` はouter.pjへ渡さない。HS256は署名鍵
 
 ## 確認・停止
 
-outer.pjとinner.pjのテスト、本番用ビルド、画面テストをまとめて実行する。両方の起動が必要。
+outer.pjとinner.pjのテスト、本番用ビルド、画面テストをまとめて実行する。画面テストはガードを通るため、一式の起動が必要（`npm run guard`）。
 初回は必要に応じて `npx playwright install chromium` を実行する。
 
 ```bash
@@ -98,5 +122,5 @@ inner.pjにパスワードAPIが生えていないと成立しないため、`np
 APIの統合テストは一時DB・専用のRedisキーだけを作成・削除する。
 画面テストは作成したテスト用ユーザー・履歴を終了時に削除する。
 
-outer.pj変更後は `npm run backend`、inner.pj変更後は `npm run inner-pj` で反映する。
+outer.pj変更後は `npm run backend`、inner.pj変更後は `npm run inner-pj`、ガードの設定変更後は `docker compose restart guard-pj` で反映する。
 フロントはCtrl+C、コンテナは `npm run down` で停止する。DBと失効情報は専用ボリュームに残る。

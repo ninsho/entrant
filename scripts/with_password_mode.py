@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = ROOT / ".env"
 #: 認証方式を反映するために作り直すサービス。
 SERVICES = ("inner-pj", "outer-pj")
+#: 作り直しでIPが変わるため、解決結果を捨てさせるために再起動するサービス。
+RESOLVER_DEPENDENTS = ("guard-pj",)
 #: AUTH_MODE の行を拾う正規表現。
 MODE_LINE = re.compile(r"^AUTH_MODE=(.*)$", re.MULTILINE)
 
@@ -41,6 +43,10 @@ def recreate() -> None:
         ["docker", "compose", "up", "-d", "--build", "--wait", *SERVICES],
         cwd=ROOT, check=True,
     )
+    # 作り直しでouter.pjとinner.pjのIPが変わる。ガードは名前解決を数秒保持するため、
+    # 直後の要求が古いIPへ飛んで502になりうる。ここで捨てさせる。
+    # ガードが起動していない場合もあるため、ここの失敗では止めない。
+    subprocess.run(["docker", "compose", "restart", *RESOLVER_DEPENDENTS], cwd=ROOT)
 
 
 def main() -> int:

@@ -1,36 +1,6 @@
 {
-  "^/api/auth/sso(?:/config)?(?:\\?.*)?$": {
-    "target": "http://127.0.0.1:7010",
-    "secure": false,
-    "changeOrigin": true
-  },
-  "^/api/auth/login(?:\\?.*)?$": {
-    "target": "http://127.0.0.1:7010",
-    "secure": false,
-    "changeOrigin": true
-  },
-  "^/api/version(?:\\?.*)?$": {
-    "target": "http://127.0.0.1:7010",
-    "secure": false,
-    "changeOrigin": true
-  },
-  "^/api/areas/[^/]+/pins(?:\\?.*)?$": {
-    "target": "http://127.0.0.1:7010",
-    "secure": false,
-    "changeOrigin": true
-  },
-  "^/api/areas-with-pins(?:\\?.*)?$": {
-    "target": "http://127.0.0.1:7010",
-    "secure": false,
-    "changeOrigin": true
-  },
-  "^/api/pins/[^/]+(?:\\?.*)?$": {
-    "target": "http://127.0.0.1:7010",
-    "secure": false,
-    "changeOrigin": true
-  },
   "/api/**": {
-    "target": "http://127.0.0.1:8010",
+    "target": "http://127.0.0.1:7000",
     "secure": false,
     "changeOrigin": true
   }

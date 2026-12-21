@@ -2,7 +2,7 @@
 
 現在の実装の流れをまとめる。画面は Angular、API は `inner.pj`（FastAPI）。ログイン後の領域（areas）のAPIは[03_seq_areas.md](03_seq_areas.md)のとおり。
 
-- 画面は4200番、APIは8010番。開発中は開発サーバーが `/api/**` を8010番へ転送するため、ブラウザからは同一オリジンになる。
+- 画面は4200番、APIの公開先は7000番のガードだけ。開発サーバーが `/api/**` をガードへ渡し、ガードが `inner.pj` へ転送する。ブラウザからは同一オリジンになる。ガードは素通しのため図では省略する。
 - JWTは `inner_session` Cookie（HttpOnly・SameSite=Lax・Path=/api）で受け渡す。画面側のコードはJWTを読まない。
 - 更新系（GET・HEAD・OPTIONS以外）の `/api/` は、`Origin` が許可一覧になければ本処理の前に403を返す。
 
